@@ -9,6 +9,7 @@
 #include "cache.h"
 #include "catalog.h"
 #include "config.h"
+#include "github.h"
 
 #define STBI_WINDOWS_UTF8
 #define STB_IMAGE_IMPLEMENTATION
@@ -127,7 +128,7 @@ static std::vector<ImgFile> collect_images(const std::string &dir, int max_depth
 }
 
 struct PortSnap {
-    std::string id, cover_key, name, mono, custom_cover;
+    std::string id, cover_key, name, mono, custom_cover, auto_cover;
 };
 
 // How well a file's name fits a port: 3 its full title, 2 the port's own name, 1 the short name on its own;
@@ -170,6 +171,8 @@ static int worker(void *p) {
             }
             if (best) chosen_path = job->dir + "\\" + best->rel;
         }
+        if (chosen_path.empty() && !port.auto_cover.empty() && SDL_GetPathInfo(port.auto_cover.c_str(), nullptr))
+            chosen_path = port.auto_cover;
         if (chosen_path.empty()) continue;
         Decoded d;
         d.id = port.id;
@@ -222,6 +225,13 @@ void covers_reload() {
     int gen = ++g_generation;
     bool has_custom = false;
     for (auto &e : cfg().port_covers) if (!e.second.empty()) { has_custom = true; break; }
+    std::string auto_dir = local_dir() + "custom-covers\\";
+    if (!has_custom) {
+        for (const Port &port : ports()) {
+            if (!port.custom) continue;
+            if (SDL_GetPathInfo((auto_dir + port.id + ".png").c_str(), nullptr)) { has_custom = true; break; }
+        }
+    }
     if (cfg().cover_dir.empty() && !has_custom) {
         for (auto &t : g_tex) SDL_DestroyTexture(t.second);
         g_tex.clear();
@@ -233,8 +243,10 @@ void covers_reload() {
     std::vector<PortSnap> snaps;
     for (const Port &port : ports()) {
         auto it = cfg().port_covers.find(port.id);
+        std::string ac = port.custom ? (auto_dir + port.id + ".png") : std::string();
         snaps.push_back({port.id, port.cover_key ? port.cover_key : "", port.name ? port.name : "",
-                         port.mono ? port.mono : "", it == cfg().port_covers.end() ? std::string() : it->second});
+                         port.mono ? port.mono : "", it == cfg().port_covers.end() ? std::string() : it->second,
+                         std::move(ac)});
     }
     g_running = true;
     Job *job = new Job{cfg().cover_dir, std::move(snaps), gen};

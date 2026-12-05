@@ -42,6 +42,7 @@ int running_port();                 // -1 when none
 double running_seconds();
 void close_game(bool force = false); // ends the running game (force=true terminates hung/frozen games)
 void launch_wake_sanctum(SDL_Window *w); // brings Sanctum to front while a game keeps running (in-game Guide overlay)
+bool sanctum_parked_behind_game(SDL_Window *w); // true when Sanctum is minimized/hidden behind an active game
 void launch_wake_hwnd(void *hwnd, bool keep_topmost = false); // brings an arbitrary Sanctum HWND (e.g. transparent overlay) cleanly to foreground
 void *launch_game_hwnd();                // current visible HWND of the running game (or nullptr)
 void *launch_game_proc();                // Win32 HANDLE of the running game (for zero-inject HUD telemetry)

@@ -125,6 +125,10 @@ void config_load() {
         else if (k == "perf_power_plan") g_cfg.perf_power_plan = v == "1";
         else if (k == "perf_trim_ram") g_cfg.perf_trim_ram = v == "1";
         else if (k == "perf_hud") g_cfg.perf_hud = v == "compact" ? 1 : v == "detailed" ? 2 : 0;
+        else if (k == "console_mode") g_cfg.console_mode = v == "1";
+        else if (k == "console_kill_explorer") g_cfg.console_kill_explorer = v == "1";
+        else if (k == "console_quiet_apps") g_cfg.console_quiet_apps = v == "1";
+        else if (k == "console_extreme_trim") g_cfg.console_extreme_trim = v == "1";
         else if (k == "save_sync_dir") g_cfg.save_sync_dir = v;
         else if (k == "save_sync_auto") g_cfg.save_sync_auto = v == "1";
         else if (k.rfind("hz.", 0) == 0 && !v.empty()) {
@@ -228,6 +232,10 @@ void config_save() {
     s += std::string("perf_power_plan=") + (g_cfg.perf_power_plan ? "1" : "0") + "\n";
     s += std::string("perf_trim_ram=") + (g_cfg.perf_trim_ram ? "1" : "0") + "\n";
     s += std::string("perf_hud=") + hmodes[g_cfg.perf_hud % 3] + "\n";
+    s += std::string("console_mode=") + (g_cfg.console_mode ? "1" : "0") + "\n";
+    s += std::string("console_kill_explorer=") + (g_cfg.console_kill_explorer ? "1" : "0") + "\n";
+    s += std::string("console_quiet_apps=") + (g_cfg.console_quiet_apps ? "1" : "0") + "\n";
+    s += std::string("console_extreme_trim=") + (g_cfg.console_extreme_trim ? "1" : "0") + "\n";
     if (!g_cfg.save_sync_dir.empty()) s += "save_sync_dir=" + g_cfg.save_sync_dir + "\n";
     s += std::string("save_sync_auto=") + (g_cfg.save_sync_auto ? "1" : "0") + "\n";
     for (auto &e : g_cfg.refresh_hz) if (e.second > 0) s += "hz." + e.first + "=" + std::to_string(e.second) + "\n";

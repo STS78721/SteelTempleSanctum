@@ -809,6 +809,17 @@ static void custom_games_load() {
         b.dir = f[2];
         b.exe = f[3];
         b.colours = kCustomPalette[(cidx >= 0 ? cidx : 0) % 6];
+        // Backfill auto-extracted .exe icon for previously added custom games that don't have one yet
+        {
+            std::string cov_dir = local_dir() + "custom-covers";
+            std::string cov_png = cov_dir + "\\" + b.id + ".png";
+            if (!exists(cov_png)) {
+                SDL_CreateDirectory(cov_dir.c_str());
+                std::string full_exe = b.dir + "\\" + b.exe;
+                if (extract_shortcut_cover(full_exe, "", 0, cov_png))
+                    sanctum_log("catalog: extracted exe icon for %s -> %s", b.id.c_str(), cov_png.c_str());
+            }
+        }
         append_custom_port(std::move(b));
     }
 }
@@ -898,15 +909,19 @@ int catalog_add_custom(const std::string &exe_path, const std::string &custom_ti
         cfg().launch_args[id] = sc_args;
         cfg_dirty = true;
     }
-    if (is_lnk) {
+    // Extract icon/art for ALL custom games (.lnk shortcuts AND direct .exe/.bat/.cmd games)
+    {
         std::string cov_dir = local_dir() + "custom-covers";
         SDL_CreateDirectory(cov_dir.c_str());
         std::string cov_png = cov_dir + "\\" + id + ".png";
         std::string fallback_src = !orig_lnk.empty() ? orig_lnk : (dir + "\\" + exe);
         if (extract_shortcut_cover(fallback_src, sc_icon_src, sc_icon_idx, cov_png)) {
-            cfg().port_covers[id] = cov_png;
-            cfg_dirty = true;
-            sanctum_log("catalog: extracted shortcut cover for %s -> %s", id.c_str(), cov_png.c_str());
+            if (is_lnk) {
+                // Shortcut's own .ico (e.g. emulator game box art) takes priority unless user replaces it
+                cfg().port_covers[id] = cov_png;
+                cfg_dirty = true;
+            }
+            sanctum_log("catalog: extracted %s icon for %s -> %s", is_lnk ? "shortcut" : "exe", id.c_str(), cov_png.c_str());
         }
     }
     if (cfg_dirty) config_save();

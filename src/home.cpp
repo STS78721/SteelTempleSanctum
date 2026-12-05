@@ -5,6 +5,7 @@
 
 #include "avatars.h"
 #include "config.h"
+#include "console_mode.h"
 #include "covers.h"
 #include "draw.h"
 #include "github.h"
@@ -85,7 +86,8 @@ static void open_dock(int i) {
     case 5: go(SCR_CONTROLLERS); break;
     case 6: go(SCR_SETTINGS); break;
     case 7:   // the press that opens the menu must not also pick in it
-        g_power = true, g_power_sel = 1;   // Cancel is the safe default
+        g_power = true;
+        g_power_sel = (console_mode_stats().active || console_mode_is_shell_boot()) ? 3 : 2;   // Cancel is the safe default
         sound_play(SFX_OK);
         app().nav = NAV_NONE, app().clicked = false;
         break;
@@ -95,31 +97,86 @@ static void open_dock(int i) {
 static void power_frame() {
     App &a = app();
     const Palette &p = pal();
-    const char *items[] = {install_busy() ? "Close Sanctum (stops the downloads)" : "Close SteelTemple Sanctum", "Cancel"};
-    if (a.nav == NAV_UP || a.nav == NAV_DOWN) { g_power_sel ^= 1; sound_play(SFX_MOVE); }
-    for (int i = 0; i < 2; ++i)
-        if (a.mouse_moved && !a.clicked && hover(470, 330 + i * 64, 340, 54) && g_power_sel != i) {
+    bool con = console_mode_stats().active || console_mode_is_shell_boot();
+    enum { PWR_CLOSE, PWR_ENTER_CONSOLE, PWR_EXIT_DESKTOP, PWR_RESTART, PWR_SHUTDOWN, PWR_CANCEL };
+    struct PItem { const char *label; int id; };
+    std::vector<PItem> items;
+    if (con) {
+        items.push_back({"Exit to Windows Desktop", PWR_EXIT_DESKTOP});
+        items.push_back({"Restart PC", PWR_RESTART});
+        items.push_back({"Shut down PC", PWR_SHUTDOWN});
+        items.push_back({"Cancel", PWR_CANCEL});
+    } else {
+        items.push_back({install_busy() ? "Close Sanctum (stops downloads)" : "Close SteelTemple Sanctum", PWR_CLOSE});
+        items.push_back({"Enter Console Mode", PWR_ENTER_CONSOLE});
+        items.push_back({"Cancel", PWR_CANCEL});
+    }
+    int n = (int)items.size();
+    if (g_power_sel < 0 || g_power_sel >= n) g_power_sel = n - 1;
+    float mh = 122.0f + n * 62.0f;
+    float my = 360.0f - mh * 0.5f;
+    float iy0 = my + 88.0f;
+
+    if (a.nav == NAV_UP) { g_power_sel = (g_power_sel + n - 1) % n; sound_play(SFX_MOVE); }
+    else if (a.nav == NAV_DOWN) { g_power_sel = (g_power_sel + 1) % n; sound_play(SFX_MOVE); }
+    for (int i = 0; i < n; ++i)
+        if (a.mouse_moved && !a.clicked && hover(450, iy0 + i * 62, 380, 52) && g_power_sel != i) {
             g_power_sel = i;
             sound_play(SFX_MOVE);
         }
-    bool pick = a.nav == NAV_A || (a.clicked && hover(470, 330 + g_power_sel * 64, 340, 54));
-    if (pick && g_power_sel == 0) { sound_play(SFX_BACK); a.quit = true; }
-    if ((pick && g_power_sel == 1) || a.nav == NAV_B || (a.clicked && !hover(430, 240, 420, 250))) {
+    bool pick = a.nav == NAV_A || (a.clicked && hover(450, iy0 + g_power_sel * 62, 380, 52));
+    if (pick) {
+        switch (items[g_power_sel].id) {
+        case PWR_CLOSE:
+            sound_play(SFX_BACK);
+            a.quit = true;
+            break;
+        case PWR_ENTER_CONSOLE:
+            if (demo_mode()) { sound_play(SFX_ERROR); toast("Demo mode: Console Mode unavailable"); }
+            else {
+                cfg().console_mode = true;
+                config_save();
+                console_mode_enter(a.window);
+                sound_play(SFX_TOGGLE_ON);
+                toast("Entered Console Mode (" + console_mode_summary() + ")", 4);
+            }
+            g_power = false;
+            break;
+        case PWR_EXIT_DESKTOP:
+            sound_play(SFX_BACK);
+            console_mode_exit(true);
+            a.quit = true;
+            break;
+        case PWR_RESTART:
+            if (demo_mode()) { sound_play(SFX_ERROR); toast("Demo mode: PC unchanged"); g_power = false; }
+            else { sound_play(SFX_BACK); console_power_restart(); a.quit = true; }
+            break;
+        case PWR_SHUTDOWN:
+            if (demo_mode()) { sound_play(SFX_ERROR); toast("Demo mode: PC unchanged"); g_power = false; }
+            else { sound_play(SFX_BACK); console_power_shutdown(); a.quit = true; }
+            break;
+        case PWR_CANCEL:
+            sound_play(SFX_BACK);
+            g_power = false;
+            break;
+        }
+    } else if (a.nav == NAV_B || (a.clicked && !hover(410, my, 460, mh))) {
         sound_play(SFX_BACK);
         g_power = false;
     }
     a.nav = NAV_NONE;
     a.clicked = false;
 
-    rect(0, 0, 1280, 720, IM_COL32(0, 0, 0, 140));
-    rect(430, 240, 420, 250, p.bg2, 22);
-    icon(IC_POWER, 640, 280, 34, p.text);
-    text(640, 300, 15, p.dim, "Power options", 0.5f);
-    for (int i = 0; i < 2; ++i) {
-        float y = 330 + i * 64;
-        rect(470, y, 340, 54, p.panel, 27);
-        if (i == g_power_sel) focus_ring(470, y, 340, 54, 27, 4);
-        text(640, y + 15, 20, p.text, items[i], 0.5f);
+    rect(0, 0, 1280, 720, IM_COL32(0, 0, 0, 145));
+    rect(410, my, 460, mh, p.bg2, 22);
+    icon(IC_POWER, 640, my + 38, 34, con ? p.accent : p.text);
+    text(640, my + 58, 15, p.dim, con ? "Console Mode · Power options" : "Power options", 0.5f);
+    for (int i = 0; i < n; ++i) {
+        float y = iy0 + i * 62;
+        rect(450, y, 380, 52, p.panel, 26);
+        if (i == g_power_sel) focus_ring(450, y, 380, 52, 26, 4);
+        ImU32 col = (items[i].id == PWR_SHUTDOWN || items[i].id == PWR_RESTART) ? p.warn : p.text;
+        text(640, y + 14, 19, col, items[i].label, 0.5f);
     }
 }
 

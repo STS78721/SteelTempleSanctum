@@ -11,6 +11,7 @@
 
 #include "app.h"
 #include "config.h"
+#include "console_mode.h"
 #include "discord_rpc.h"
 #include "hud.h"
 #include "input.h"
@@ -23,6 +24,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shellapi.h>
 #include <tlhelp32.h>
 
 namespace sanctum {
@@ -46,7 +48,7 @@ static const Profile kProfiles[] = {
     {"mkw-thwomp", {"--play"}, {"!MKW_NO_LAUNCHER=1"}, {"mkw.exe", "mkwgame.dll"}, {}, "logs\\mkw.log", "MKW_PLAYER"},
     // MasterSword: the dump beside the program, passed explicitly (MasterSwordLauncher.py launch_game)
     {"mastersword", {"{dir}\\image.bin", "--romfs", "{dir}\\romfs", "--user", "{dir}\\user"},
-     {"MasterSword_GPU_NAME={gpu}"}, {"mastersword.exe", "image.bin", "romfs"}, {"user"}, "mastersword_log.txt", nullptr},
+     {"MasterSword_GPU_NAME={gpu}"}, {"mastersword.exe", "image.bin", "romfs"}, {"user"}, "hookshot_log.txt", nullptr},
     // TotK: totk.exe from its folder, with exefs and romfs beside it (launcher/totk_launcher.cpp launch_game)
     {"totk", {}, {}, {"totk.exe", "exefs", "romfs"}, {}, "logs\\totk.log", nullptr},
     // the universal-tool ports: the program the first setup built, from its folder (MTFLauncher.py launch_game)
@@ -278,7 +280,8 @@ bool launch(SDL_Window *w, int port_i, const Install &in, bool own_launcher) {
         }
     }
     // Support .bat / .cmd scripts cleanly through cmd.exe /c
-    if (ends_ci(exe, ".bat") || ends_ci(exe, ".cmd")) {
+    bool is_batch = ends_ci(exe, ".bat") || ends_ci(exe, ".cmd");
+    if (is_batch) {
         const char *cs = getenv("COMSPEC");
         std::string cmd_exe = (cs && *cs) ? std::string(cs) : std::string("C:\\Windows\\System32\\cmd.exe");
         std::vector<std::string> wrapped = {cmd_exe, "/c"};
@@ -346,26 +349,75 @@ bool launch(SDL_Window *w, int port_i, const Install &in, bool own_launcher) {
     }
     if (!env_block.empty()) env_block.push_back(L'\0');
 
-    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
-    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                             &sa, OPEN_EXISTING, 0, nullptr);
+    // Console-subsystem SteelTemple ports and batch wrappers use CREATE_NO_WINDOW + NUL stdio so no blank terminal pops up.
+    // Commercial custom PC games (UE5, RE Engine, Steamworks, DRM/anti-cheat) launch with clean Explorer-standard flags.
+    bool hide_console = !p.custom || is_batch;
+    HANDLE nul = nullptr;
     STARTUPINFOW si{};
     si.cb = sizeof si;
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = si.hStdOutput = si.hStdError = nul ? nul : INVALID_HANDLE_VALUE;
+    if (hide_console) {
+        SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+        nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                          &sa, OPEN_EXISTING, 0, nullptr);
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = si.hStdOutput = nul ? nul : INVALID_HANDLE_VALUE;
+        // MasterSword (host/hos_main.c) only opens & rotates hookshot_log.txt when STD_ERROR_HANDLE is invalid/unknown;
+        // passing NUL (FILE_TYPE_CHAR) makes it discard all logs into NUL instead of writing hookshot_log.txt.
+        si.hStdError = (std::strcmp(p.id, "mastersword") == 0) ? INVALID_HANDLE_VALUE : (nul ? nul : INVALID_HANDLE_VALUE);
+    }
     PROCESS_INFORMATION pi{};
     std::wstring exe_w = utf8_w(exe), cwd_w = utf8_w(cwd);
-    DWORD flags = CREATE_NO_WINDOW | (env_block.empty() ? 0 : CREATE_UNICODE_ENVIRONMENT);
-    BOOL ok = CreateProcessW(exe_w.c_str(), cmd.data(), nullptr, nullptr, TRUE, flags,
+    DWORD flags = (hide_console ? CREATE_NO_WINDOW : 0) | (env_block.empty() ? 0 : CREATE_UNICODE_ENVIRONMENT);
+    BOOL ok = CreateProcessW(exe_w.c_str(), cmd.data(), nullptr, nullptr, hide_console ? TRUE : FALSE, flags,
                              env_block.empty() ? nullptr : (LPVOID)env_block.data(), cwd_w.c_str(), &si, &pi);
     if (nul) CloseHandle(nul);
     if (!ok) {
         DWORD err = GetLastError();
-        sound_play(SFX_ERROR);
-        toast(std::string("Could not start ") + p.name + " (Win32 error " + std::to_string(err) + ")", 4);
-        return false;
+        // Fallback to ShellExecuteExW for games requiring administrator elevation (Win32 error 740: RUNASADMIN compat
+        // flag or requireAdministrator manifest) or shell-handled executables/shortcuts (193 / 1155).
+        if (err == ERROR_ELEVATION_REQUIRED || err == ERROR_BAD_EXE_FORMAT || err == ERROR_NO_ASSOCIATION) {
+            std::wstring params_w;
+            for (size_t i = 1; i < argv.size(); ++i) {
+                if (!params_w.empty()) params_w += L' ';
+                params_w += quote_arg_w(utf8_w(argv[i]));
+            }
+            SHELLEXECUTEINFOW sei{};
+            sei.cbSize = sizeof sei;
+            sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+            sei.hwnd = hwnd_of(w);
+            sei.lpVerb = (err == ERROR_ELEVATION_REQUIRED) ? L"runas" : nullptr;
+            sei.lpFile = exe_w.c_str();
+            sei.lpParameters = params_w.empty() ? nullptr : params_w.c_str();
+            sei.lpDirectory = cwd_w.c_str();
+            sei.nShow = SW_SHOWNORMAL;
+            if (ShellExecuteExW(&sei)) {
+                ok = TRUE;
+                pi.hProcess = sei.hProcess;
+                pi.hThread = nullptr;
+                pi.dwProcessId = sei.hProcess ? GetProcessId(sei.hProcess) : 0;
+                sanctum_log("launch: %s started via ShellExecuteExW (orig err=%lu, verb=%s, pid=%lu)",
+                            p.id, (unsigned long)err, err == ERROR_ELEVATION_REQUIRED ? "runas" : "open",
+                            (unsigned long)pi.dwProcessId);
+            } else {
+                err = GetLastError();
+            }
+        }
+        if (!ok) {
+            sound_play(SFX_ERROR);
+            if (err == ERROR_CANCELLED)
+                toast("Launch cancelled (administrator permission required)", 4);
+            else
+                toast(std::string("Could not start ") + p.title + " (Win32 error " + std::to_string(err) + ")", 4);
+            return false;
+        }
     }
-    CloseHandle(pi.hThread);
+    if (pi.hThread) CloseHandle(pi.hThread);
+    if (!pi.hProcess) {
+        // Shell handed off without a trackable handle (e.g. already-running single-instance launcher)
+        sound_play(SFX_LAUNCH);
+        toast("Started " + std::string(p.title), 3);
+        return true;
+    }
     g_proc = pi.hProcess;
     g_pid = pi.dwProcessId;
     sanctum_log("launch: %s pid=%lu exe=%s", p.id, (unsigned long)g_pid, exe.c_str());
@@ -375,6 +427,7 @@ bool launch(SDL_Window *w, int port_i, const Install &in, bool own_launcher) {
     g_last.erase(port_i);
     hud_reset();
     perf_boost_game_start(g_proc, g_pid);
+    console_mode_on_game_start((unsigned long)g_pid);
     if (play) {
         auto hzit = cfg().refresh_hz.find(p.id);
         if (hzit != cfg().refresh_hz.end() && hzit->second > 0) {
@@ -458,6 +511,7 @@ static void handoff_to_game(HWND h, const std::set<DWORD> &pids, bool restoring 
 static void bring_to_front(HWND h, bool unlock, bool keep_topmost = false) {
     if (!h) return;
     if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
+    else ShowWindow(h, SW_SHOW);
     if (unlock) {
         INPUT in[2] = {};
         in[0].type = in[1].type = INPUT_KEYBOARD;
@@ -471,14 +525,40 @@ static void bring_to_front(HWND h, bool unlock, bool keep_topmost = false) {
     SetForegroundWindow(h);
     BringWindowToTop(h);
     if (!keep_topmost && GetForegroundWindow() != h) {
-        // Fallback when Windows' foreground lock resists over a borderless fullscreen Vulkan/DXGI game:
-        // briefly pulse TOPMOST -> NOTOPMOST (never cross-process AttachThreadInput, so a hung game can't block us).
+        // Fallback when Windows' foreground lock resists over a borderless fullscreen Vulkan/DXGI/elevated game:
+        // SwitchToThisWindow + brief TOPMOST -> NOTOPMOST pulse (never cross-process AttachThreadInput).
+        SwitchToThisWindow(h, TRUE);
         SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         SetForegroundWindow(h);
         BringWindowToTop(h);
     }
     SetFocus(h);
+}
+
+static Uint64 g_reclaim_until = 0;
+static Uint64 g_reclaim_next = 0;
+
+// Find a live child process spawned by an exiting bootstrapper/stub executable (e.g. Unreal BootstrapPackagedGame).
+static DWORD find_live_child_game(DWORD parent_pid) {
+    if (!parent_pid) return 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof pe;
+    DWORD best = 0;
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (pe.th32ParentProcessID != parent_pid || pe.th32ProcessID == parent_pid) continue;
+            if (_wcsicmp(pe.szExeFile, L"conhost.exe") == 0 || _wcsicmp(pe.szExeFile, L"CrashReport.exe") == 0 ||
+                _wcsicmp(pe.szExeFile, L"CrashReportClient.exe") == 0 || _wcsicmp(pe.szExeFile, L"WerFault.exe") == 0)
+                continue;
+            best = pe.th32ProcessID;
+            break;
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    return best;
 }
 
 bool launch_starting() { return g_proc && g_starting; }
@@ -567,14 +647,57 @@ void close_game(bool force) {
     else TerminateProcess(g_proc, 1);
 }
 
+static void park_sanctum_window(SDL_Window *w) {
+    if (!w) return;
+    // In Console Mode (explorer.exe stopped), SW_MINIMIZE shrinks a window to a tiny non-Explorer bottom-left stub
+    // and breaks clean restore; hiding the window parks Sanctum cleanly at 0% GPU/CPU and restores 100% reliably.
+    if (console_mode_stats().active || console_mode_is_shell_boot()) {
+        SDL_HideWindow(w);
+    } else {
+        SDL_MinimizeWindow(w);
+        if (HWND sw = hwnd_of(w); sw && !IsIconic(sw)) ShowWindowAsync(sw, SW_MINIMIZE);
+    }
+}
+
+static void restore_sanctum_window(SDL_Window *w, bool unlock) {
+    if (!w) return;
+    HWND sw = hwnd_of(w);
+    SDL_ShowWindow(w);
+    SDL_RestoreWindow(w);
+    if (sw) {
+        if (IsIconic(sw)) ShowWindow(sw, SW_RESTORE);
+        ShowWindow(sw, SW_SHOW);
+    }
+    bool want_fs = (cfg().fullscreen || console_mode_stats().active || console_mode_is_shell_boot()) && !getenv("SANCTUM_WINDOWED");
+    if (want_fs) {
+        // Force SDL3 to re-apply borderless fullscreen cleanly even if its cached flag stayed set while minimized/hidden
+        SDL_SetWindowFullscreen(w, false);
+        SDL_SetWindowFullscreen(w, true);
+        if (sw) {
+            int mx = 0, my = 0, mw = 1280, mh = 720;
+            if (monitor_rect_for_hwnd(sw, mx, my, mw, mh)) {
+                SetWindowPos(sw, HWND_TOPMOST, mx, my, mw, mh, SWP_SHOWWINDOW);
+                SetWindowPos(sw, HWND_NOTOPMOST, mx, my, mw, mh, SWP_SHOWWINDOW);
+            }
+        }
+    }
+    bring_to_front(sw, unlock);
+    SDL_RaiseWindow(w);
+}
+
+bool sanctum_parked_behind_game(SDL_Window *w) {
+    if (!g_proc || g_starting || g_suspended || !w) return false;
+    SDL_WindowFlags fl = SDL_GetWindowFlags(w);
+    if ((fl & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0) return true;
+    HWND sw = hwnd_of(w);
+    return sw && (IsIconic(sw) || !IsWindowVisible(sw));
+}
+
 void launch_wake_sanctum(SDL_Window *w) {
     perf_sanctum_foreground(true);
     if (!w) return;
-    SDL_RestoreWindow(w);
-    if (cfg().fullscreen && !getenv("SANCTUM_WINDOWED")) SDL_SetWindowFullscreen(w, true);
     sound_set_paused(false);
-    bring_to_front(hwnd_of(w), true);
-    SDL_RaiseWindow(w);
+    restore_sanctum_window(w, true);
 }
 
 void launch_wake_hwnd(void *hwnd, bool keep_topmost) {
@@ -672,10 +795,7 @@ bool resume_game(SDL_Window *w) {
     Find f{&pids, nullptr, 0};
     if (!pids.empty()) EnumWindows(find_window, (LPARAM)&f);
     handoff_to_game(f.found, pids, true);
-    if (w) {
-        SDL_MinimizeWindow(w);
-        if (HWND sw = hwnd_of(w); sw && !IsIconic(sw)) ShowWindowAsync(sw, SW_MINIMIZE);
-    }
+    park_sanctum_window(w);
     perf_sanctum_foreground(false);
     sound_set_paused(true);
     return f.found != nullptr;
@@ -1277,7 +1397,22 @@ void launch_poll(SDL_Window *w) {
         }
         g_judged.clear();
     }
-    if (!g_proc) return;
+    if (!g_proc) {
+        // Post-exit focus guard: DWM/Explorer/RE Engine can briefly steal foreground or leave Sanctum hidden/iconic
+        // ~150-800ms after a DX12/elevated game exits. Re-assert for up to 2.5s until Sanctum visibly holds foreground.
+        if (g_reclaim_until) {
+            Uint64 now = SDL_GetTicks();
+            HWND sw = hwnd_of(w);
+            bool ok_now = sw && IsWindowVisible(sw) && !IsIconic(sw) && GetForegroundWindow() == sw;
+            if (now >= g_reclaim_until || (ok_now && now > g_reclaim_until - 1700)) {
+                g_reclaim_until = 0;
+            } else if (now >= g_reclaim_next) {
+                g_reclaim_next = now + 200;
+                if (!ok_now) restore_sanctum_window(w, true);
+            }
+        }
+        return;
+    }
     DWORD wait_r = WaitForSingleObject(g_proc, 0);
     if (wait_r != WAIT_OBJECT_0) {
         if (g_starting) {
@@ -1292,8 +1427,7 @@ void launch_poll(SDL_Window *w) {
                 g_starting = false;
                 input_wait_buttons_released(300);
                 handoff_to_game(f.found, pids, false);
-                SDL_MinimizeWindow(w);
-                if (HWND sw = hwnd_of(w); sw && !IsIconic(sw)) ShowWindowAsync(sw, SW_MINIMIZE);
+                park_sanctum_window(w);
                 perf_sanctum_foreground(false);
                 sound_set_paused(true);
             }
@@ -1314,6 +1448,22 @@ void launch_poll(SDL_Window *w) {
     DWORD exit_dw = 0;
     GetExitCodeProcess(g_proc, &exit_dw);
     int code = (int)exit_dw;
+    // If a bootstrapper/stub exe (e.g. Unreal BootstrapPackagedGame / launcher) exited cleanly within 30s after
+    // spawning the real game child process, adopt the child handle instead of returning to Sanctum prematurely.
+    if (code == 0 && running_seconds() < 30.0 && g_pid) {
+        if (DWORD child_pid = find_live_child_game(g_pid)) {
+            HANDLE ch = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, child_pid);
+            if (ch) {
+                sanctum_log("launch: bootstrapper pid=%lu exited -> adopting child game pid=%lu",
+                            (unsigned long)g_pid, (unsigned long)child_pid);
+                CloseHandle(g_proc);
+                g_proc = ch;
+                g_pid = child_pid;
+                console_mode_on_game_start((unsigned long)g_pid);
+                return;
+            }
+        }
+    }
     sanctum_log("launch: exited pid=%lu code=%d after %.2fs", (unsigned long)g_pid, code, running_seconds());
     int secs = (int)running_seconds();
     CloseHandle(g_proc);
@@ -1324,19 +1474,19 @@ void launch_poll(SDL_Window *w) {
     g_tree_frozen = false;
     hud_reset();
     perf_boost_game_stop();
+    console_mode_on_game_exit();
     display_refresh_override_pop();
     bool was_starting = g_starting;
     g_starting = false;
     if (secs >= 10) playtime_add(g_port, secs);
     if (secs >= 5) sync_push_async(g_port, g_in);
     else sync_invalidate(g_port >= 0 && g_port < (int)ports().size() ? ports()[g_port].id : nullptr);
-    // back in front: restored (still fullscreen if it was), and given the foreground the game just let go of
-    SDL_RestoreWindow(w);
-    if (cfg().fullscreen && !getenv("SANCTUM_WINDOWED")) SDL_SetWindowFullscreen(w, true);
+    // back in front: visibly restored, borderless fullscreen re-applied, and given foreground
     sound_set_paused(false);
     discord_rpc_set_activity("Browsing library", "SteelTemple Sanctum");
-    bring_to_front(hwnd_of(w), !was_starting);
-    SDL_RaiseWindow(w);
+    restore_sanctum_window(w, !was_starting);
+    g_reclaim_until = SDL_GetTicks() + 2500;
+    g_reclaim_next = SDL_GetTicks() + 200;
     // back on the game's page, its last run being judged
     overlay_on_game_exit();
     game_show_overview(g_port);

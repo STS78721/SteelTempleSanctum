@@ -29,6 +29,7 @@
 #include "cache.h"
 #include "catalog.h"
 #include "config.h"
+#include "console_mode.h"
 #include "covers.h"
 #include "discord_rpc.h"
 #include "draw.h"
@@ -264,10 +265,22 @@ static void handle_drop_file(const std::string &path) {
         }
         return;
     }
-    if (ends_ci(".png") || ends_ci(".jpg") || ends_ci(".jpeg") || ends_ci(".bmp")) {
+    if (ends_ci(".png") || ends_ci(".jpg") || ends_ci(".jpeg") || ends_ci(".bmp") || ends_ci(".ico")) {
         int pid = a.game;
         if ((a.screen == SCR_GAME || a.screen == SCR_HOME) && pid >= 0 && pid < (int)ports().size()) {
-            cfg().port_covers[ports()[pid].id] = path;
+            std::string cov_path = path;
+            if (ends_ci(".ico")) {
+                std::string cov_dir = local_dir() + "custom-covers";
+                SDL_CreateDirectory(cov_dir.c_str());
+                std::string dst_png = cov_dir + "\\" + ports()[pid].id + ".png";
+                if (!extract_shortcut_cover(path, path, 0, dst_png)) {
+                    sound_play(SFX_ERROR);
+                    toast("Could not extract icon image");
+                    return;
+                }
+                cov_path = dst_png;
+            }
+            cfg().port_covers[ports()[pid].id] = cov_path;
             config_save();
             covers_reload();
             sound_play(SFX_TOGGLE_ON);
@@ -280,7 +293,8 @@ static void handle_drop_file(const std::string &path) {
 
 using namespace sanctum;
 
-int main(int, char **) {
+int main(int argc, char **argv) {
+    if (int rc = console_mode_handle_cli(argc, argv); rc >= 0) return rc;
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SteelTemple Sanctum", SDL_GetError(), nullptr);
@@ -355,6 +369,7 @@ int main(int, char **) {
     }
     perf_sync_idle();
     atexit([] {
+        console_mode_shutdown();
         display_refresh_override_pop();
         perf_on_shutdown();
     });
@@ -374,17 +389,18 @@ int main(int, char **) {
     int shot_frame = getenv("SANCTUM_SHOT_FRAME") ? atoi(getenv("SANCTUM_SHOT_FRAME")) : 120;
 
     if (!cfg().display_name.empty() && !getenv("SANCTUM_WINDOWED")) apply_display(cfg().display_name);
-    if (cfg().fullscreen && !getenv("SANCTUM_WINDOWED")) SDL_SetWindowFullscreen(win, true);
+    if ((cfg().fullscreen || console_mode_is_shell_boot()) && !getenv("SANCTUM_WINDOWED")) SDL_SetWindowFullscreen(win, true);
     SDL_ShowWindow(win);
+    console_mode_init(win);
     if (cfg().hide_cursor) SDL_HideCursor();
     Uint64 t0 = SDL_GetTicksNS(), last = t0, last_hud_render = 0;
     float dim_alpha = 0.0f;
     bool was_dimmed = false;
 
     for (int frame = 0; !a.quit; ++frame) {
-        // Lightweight transparent in-game overlay loop (Quick Overlay drawer, click-through screenshot toast, OR corner HUD pill)
+        // Lightweight transparent in-game overlay loop (Quick Overlay drawer or click-through screenshot toast)
         if (game_running() && overlay_win_visible() &&
-            (overlay_win_is_interactive() || (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED))) {
+            (overlay_win_is_interactive() || sanctum_parked_behind_game(win))) {
             bool interactive = overlay_win_is_interactive();
             a.mouse_moved = a.clicked = false;
             a.typed.clear();
@@ -442,7 +458,7 @@ int main(int, char **) {
             continue;
         }
         // while a game runs Sanctum sleeps: no drawing, responsive polling for Guide overlay, Capture, & force-close chord
-        if (game_running() && (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED)) {
+        if (sanctum_parked_behind_game(win)) {
             SDL_Event e;
             auto handle_bg_event = [&](const SDL_Event &ev) {
                 if (ev.type == SDL_EVENT_QUIT) a.quit = true;
@@ -695,6 +711,7 @@ int main(int, char **) {
     // a downloaded update goes in now, for the next start (a restart from About has put it in already)
     launch_on_shutdown();
     overlay_shutdown();
+    console_mode_shutdown();
     perf_on_shutdown();
     gamebar_override_set(false);
     cancel_prepare_shaders();

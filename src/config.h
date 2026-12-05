@@ -40,6 +40,10 @@ struct Config {
     bool perf_power_plan = true;  // switch to High Performance Windows power plan/overlay on AC power
     bool perf_trim_ram = true;    // drop Sanctum to EcoQoS + trim working set RAM while minimized in-game
     int perf_hud = 0;             // 0 Off, 1 Compact (FPS), 2 Detailed (FPS + CPU + GPU + RAM + Battery)
+    bool console_mode = false;          // opt-in Console Mode: hide/stop Explorer & quiet background clutter while Sanctum runs
+    bool console_kill_explorer = true;  // when Console Mode is active, stop explorer.exe (with crash-safe watchdog) vs hide taskbar only
+    bool console_quiet_apps = true;     // close Windows shell clutter (Widgets/SearchHost/Copilot) & EcoQoS-throttle background apps
+    bool console_extreme_trim = false;  // opt-in Admin: pause 12 non-gaming Windows services in Console Mode & restore on exit
     std::string save_sync_dir;    // optional cloud-synced folder (OneDrive / Google Drive / Syncthing / NAS)
     bool save_sync_auto = true;   // auto-mirror save snapshot to save_sync_dir after each session
     std::map<std::string, int> refresh_hz; // port id -> optional target display Hz while running (0 = system default)

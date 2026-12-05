@@ -722,13 +722,44 @@ void game_frame() {
         }
         case F_CUSTOM_COVER: {
             if (demo_mode()) { sound_play(SFX_ERROR); toast("Demo mode: covers unchanged"); break; }
-            std::string img = pick_open_file(a.window, "Choose cover image", "Images", "*.png;*.jpg;*.jpeg;*.bmp");
+            std::string img = pick_open_file(a.window, "Choose cover image or icon",
+                                             "Images, icons, or executables",
+                                             "*.png;*.jpg;*.jpeg;*.bmp;*.ico;*.exe;*.lnk", true);
             if (!img.empty()) {
-                cfg().port_covers[port.id] = img;
-                config_save();
-                covers_reload();
-                sound_play(SFX_TOGGLE_ON);
-                toast("Custom cover art updated");
+                auto ends_ci = [&](const char *suf) {
+                    size_t sl = SDL_strlen(suf);
+                    return img.size() > sl && SDL_strcasecmp(img.c_str() + img.size() - sl, suf) == 0;
+                };
+                if (ends_ci(".ico") || ends_ci(".exe") || ends_ci(".lnk")) {
+                    std::string cov_dir = local_dir() + "custom-covers";
+                    SDL_CreateDirectory(cov_dir.c_str());
+                    std::string dst_png = cov_dir + "\\" + port.id + ".png";
+                    std::string icon_src = ends_ci(".ico") ? img : std::string();
+                    int icon_idx = 0;
+                    if (ends_ci(".lnk")) {
+                        ShortcutInfo sc;
+                        if (resolve_shortcut(img, sc) && !sc.icon_path.empty()) {
+                            icon_src = sc.icon_path;
+                            icon_idx = sc.icon_index;
+                        }
+                    }
+                    if (extract_shortcut_cover(img, icon_src, icon_idx, dst_png)) {
+                        cfg().port_covers[port.id] = dst_png;
+                        config_save();
+                        covers_reload();
+                        sound_play(SFX_TOGGLE_ON);
+                        toast("Extracted cover art from icon");
+                    } else {
+                        sound_play(SFX_ERROR);
+                        toast("Could not extract an icon from that file");
+                    }
+                } else {
+                    cfg().port_covers[port.id] = img;
+                    config_save();
+                    covers_reload();
+                    sound_play(SFX_TOGGLE_ON);
+                    toast("Custom cover art updated");
+                }
             }
             break;
         }

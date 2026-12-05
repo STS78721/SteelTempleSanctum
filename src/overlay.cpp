@@ -65,6 +65,194 @@ static std::string g_cap_toast_title, g_cap_toast_sub;
 static ImU32 g_cap_toast_acc = IM_COL32(72, 168, 255, 255);
 
 #ifdef _WIN32
+static HWND g_hud_hwnd = nullptr;
+static bool g_hud_visible = false;
+static double g_hud_last_draw = -10.0;
+
+static void hud_win_hide() {
+    if (g_hud_hwnd && g_hud_visible) ShowWindow(g_hud_hwnd, SW_HIDE);
+    g_hud_visible = false;
+}
+
+static void hud_win_destroy() {
+    hud_win_hide();
+    if (g_hud_hwnd) {
+        DestroyWindow(g_hud_hwnd);
+        g_hud_hwnd = nullptr;
+    }
+}
+
+static bool hud_win_ensure() {
+    if (g_hud_hwnd) return true;
+    static bool reg = false;
+    HINSTANCE hi = GetModuleHandleW(nullptr);
+    if (!reg) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof wc;
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = hi;
+        wc.lpszClassName = L"SanctumHudPillWnd";
+        RegisterClassExW(&wc);
+        reg = true;
+    }
+    DWORD ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+    g_hud_hwnd = CreateWindowExW(ex, L"SanctumHudPillWnd", L"Sanctum FPS", WS_POPUP,
+                                 0, 0, 140, 36, nullptr, nullptr, hi, nullptr);
+    return g_hud_hwnd != nullptr;
+}
+
+static void hud_win_render_layered(double now) {
+    if (now - g_hud_last_draw < 0.45 && g_hud_visible) return;
+    g_hud_last_draw = now;
+    if (!hud_win_ensure()) return;
+
+    int mx = 0, my = 0, mw = 1920, mh = 1080;
+    monitor_rect_for_hwnd(launch_game_hwnd(), mx, my, mw, mh);
+    float sc = SDL_clamp((float)mh / 1080.0f, 0.85f, 2.25f);
+
+    const HudMetrics &hm = hud_metrics();
+    char fbuf[32];
+    if (hm.has_fps) SDL_snprintf(fbuf, sizeof fbuf, "%.0f FPS", hm.fps);
+    else SDL_snprintf(fbuf, sizeof fbuf, "-- FPS");
+    std::string body = fbuf;
+    if (cfg().perf_hud >= 2) {
+        char extra[160];
+        if (hm.cpu_pct >= 0) { SDL_snprintf(extra, sizeof extra, "  ·  CPU %d%%", hm.cpu_pct); body += extra; }
+        if (hm.gpu_pct >= 0) { SDL_snprintf(extra, sizeof extra, "  ·  GPU %d%%", hm.gpu_pct); body += extra; }
+        if (hm.ram_gb > 0.05f) { SDL_snprintf(extra, sizeof extra, "  ·  RAM %.1fG", hm.ram_gb); body += extra; }
+        if (hm.bat_pct >= 0) { SDL_snprintf(extra, sizeof extra, "  ·  %d%%%s", hm.bat_pct, hm.bat_chg ? "+" : ""); body += extra; }
+    }
+
+    int wn = MultiByteToWideChar(CP_UTF8, 0, body.c_str(), -1, nullptr, 0);
+    std::wstring wbody(wn > 0 ? wn - 1 : 0, L'\0');
+    if (wn > 0) MultiByteToWideChar(CP_UTF8, 0, body.c_str(), -1, wbody.data(), wn);
+
+    int font_h = (int)std::lround(17.0f * sc);
+    HFONT font = CreateFontW(-font_h, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                             DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    HDC sdc = GetDC(nullptr);
+    HDC tdc = CreateCompatibleDC(sdc);
+    HGDIOBJ old_tf = SelectObject(tdc, font);
+    SIZE tsz{};
+    GetTextExtentPoint32W(tdc, wbody.c_str(), (int)wbody.size(), &tsz);
+
+    int pad_x = (int)std::lround(14.0f * sc);
+    int dot_r = std::max(3, (int)std::lround(4.5f * sc));
+    int dot_gap = (int)std::lround(10.0f * sc);
+    int pw = std::max(96, pad_x + dot_r * 2 + dot_gap + (int)tsz.cx + pad_x);
+    int ph = std::max(28, (int)std::lround(34.0f * sc));
+    float rad = ph * 0.5f;
+
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = pw;
+    bi.bmiHeader.biHeight = -ph;   // top-down
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+
+    // 1. Render crisp anti-aliased white text onto a black offscreen DIB so we can extract exact per-pixel coverage
+    void *tbits = nullptr;
+    HBITMAP tbmp = CreateDIBSection(tdc, &bi, DIB_RGB_COLORS, &tbits, nullptr, 0);
+    HGDIOBJ old_tb = SelectObject(tdc, tbmp);
+    memset(tbits, 0, (size_t)pw * (size_t)ph * 4);
+    SetBkMode(tdc, TRANSPARENT);
+    SetTextColor(tdc, RGB(255, 255, 255));
+    int tx = pad_x + dot_r * 2 + dot_gap;
+    int ty = (ph - (int)tsz.cy) / 2;
+    TextOutW(tdc, tx, ty, wbody.c_str(), (int)wbody.size());
+    GdiFlush();
+
+    // 2. Compose premultiplied-alpha BGRA rounded pill + subtle border + colored live FPS dot + text coverage
+    HDC mdc = CreateCompatibleDC(sdc);
+    void *bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(mdc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ old_b = SelectObject(mdc, bmp);
+    uint8_t *dst = (uint8_t *)bits;
+    const uint8_t *tsrc = (const uint8_t *)tbits;
+
+    uint8_t dr = 140, dg = 152, db = 170;
+    if (hm.has_fps) {
+        if (hm.fps >= 55.0f) { dr = 76; dg = 218; db = 132; }
+        else if (hm.fps >= 29.0f) { dr = 235; dg = 240; db = 248; }
+        else { dr = 246; dg = 178; db = 62; }
+    }
+    float dcx = (float)(pad_x + dot_r);
+    float dcy = ph * 0.5f;
+    float bx_half = pw * 0.5f - rad;
+    float by_half = ph * 0.5f - rad;
+
+    for (int y = 0; y < ph; ++y) {
+        float fy = (float)y + 0.5f - ph * 0.5f;
+        for (int x = 0; x < pw; ++x) {
+            float fx = (float)x + 0.5f - pw * 0.5f;
+            float qx = std::max(std::fabs(fx) - bx_half, 0.0f);
+            float qy = std::max(std::fabs(fy) - by_half, 0.0f);
+            float dist = std::sqrt(qx * qx + qy * qy) - (rad - 0.5f);
+            float cov = SDL_clamp(0.5f - dist, 0.0f, 1.0f);
+
+            float a = cov * (222.0f / 255.0f);
+            float r = 14.0f, g = 18.0f, b = 26.0f;
+            // Subtle 1px light glass border
+            if (cov > 0.0f && dist > -1.35f) {
+                float bc = SDL_clamp((dist + 1.35f) / 1.35f, 0.0f, 1.0f) * 0.20f;
+                r = r * (1.0f - bc) + 255.0f * bc;
+                g = g * (1.0f - bc) + 255.0f * bc;
+                b = b * (1.0f - bc) + 255.0f * bc;
+                a = std::max(a, cov * 0.90f);
+            }
+            // Anti-aliased live FPS status dot
+            float ddx = (float)x + 0.5f - dcx, ddy = (float)y + 0.5f - dcy;
+            float dcov = SDL_clamp((float)dot_r + 0.5f - std::sqrt(ddx * ddx + ddy * ddy), 0.0f, 1.0f);
+            if (dcov > 0.0f) {
+                r = r * (1.0f - dcov) + dr * dcov;
+                g = g * (1.0f - dcov) + dg * dcov;
+                b = b * (1.0f - dcov) + db * dcov;
+                a = std::max(a, dcov);
+            }
+            // Crisp text alpha composite
+            size_t idx = ((size_t)y * (size_t)pw + (size_t)x) * 4;
+            float tcov = (float)std::max(tsrc[idx], std::max(tsrc[idx + 1], tsrc[idx + 2])) / 255.0f;
+            if (tcov > 0.0f) {
+                r = r * (1.0f - tcov) + 245.0f * tcov;
+                g = g * (1.0f - tcov) + 248.0f * tcov;
+                b = b * (1.0f - tcov) + 252.0f * tcov;
+                a = std::max(a, tcov * 0.98f);
+            }
+            dst[idx + 0] = (uint8_t)SDL_clamp(b * a + 0.5f, 0.0f, 255.0f);
+            dst[idx + 1] = (uint8_t)SDL_clamp(g * a + 0.5f, 0.0f, 255.0f);
+            dst[idx + 2] = (uint8_t)SDL_clamp(r * a + 0.5f, 0.0f, 255.0f);
+            dst[idx + 3] = (uint8_t)SDL_clamp(a * 255.0f + 0.5f, 0.0f, 255.0f);
+        }
+    }
+
+    int margin = (int)std::lround(20.0f * sc);
+    POINT pt_dst = {mx + mw - pw - margin, my + margin};
+    POINT pt_src = {0, 0};
+    SIZE sz_win = {pw, ph};
+    BLENDFUNCTION bf{};
+    bf.BlendOp = AC_SRC_OVER;
+    bf.SourceConstantAlpha = 255;
+    bf.AlphaFormat = AC_SRC_ALPHA;
+    UpdateLayeredWindow(g_hud_hwnd, sdc, &pt_dst, &sz_win, mdc, &pt_src, 0, &bf, ULW_ALPHA);
+    SetWindowPos(g_hud_hwnd, HWND_TOPMOST, pt_dst.x, pt_dst.y, pw, ph, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (!g_hud_visible) {
+        ShowWindow(g_hud_hwnd, SW_SHOWNOACTIVATE);
+        g_hud_visible = true;
+    }
+
+    SelectObject(mdc, old_b);
+    DeleteObject(bmp);
+    DeleteDC(mdc);
+    SelectObject(tdc, old_tb);
+    SelectObject(tdc, old_tf);
+    DeleteObject(tbmp);
+    DeleteDC(tdc);
+    DeleteObject(font);
+    ReleaseDC(nullptr, sdc);
+}
+
 static HWND ov_hwnd() {
     if (!g_ov_win) return nullptr;
     return (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(g_ov_win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
@@ -202,6 +390,9 @@ static void draw_ov_tile(const Port &gp, float x, float y, float sz, float alpha
 }
 
 void overlay_shutdown() {
+#ifdef _WIN32
+    hud_win_destroy();
+#endif
     ov_win_hide();
     if (g_ov_cover) { SDL_DestroyTexture(g_ov_cover); g_ov_cover = nullptr; }
     g_ov_cover_id.clear();
@@ -222,38 +413,35 @@ void overlay_shutdown() {
 
 static bool hud_should_show() {
     if (!game_running() || launch_starting() || game_suspended() || cfg().perf_hud <= 0 || demo_mode()) return false;
-    return app().window && (SDL_GetWindowFlags(app().window) & SDL_WINDOW_MINIMIZED) != 0;
+    return sanctum_parked_behind_game(app().window);
 }
 
 bool overlay_win_visible() {
     if (!g_ov_win || !g_ov_showing) return false;
-    return g_ov_interactive || (app().now < g_cap_toast_until) || hud_should_show();
+    return g_ov_interactive || (app().now < g_cap_toast_until);
 }
 
 bool overlay_win_is_interactive() { return g_ov_win != nullptr && g_ov_showing && g_ov_interactive; }
 bool overlay_win_has_toast() { return app().now < g_cap_toast_until; }
 
 void overlay_sync_hud() {
-    if (g_ov_interactive) return;
+    if (g_ov_interactive) {
+#ifdef _WIN32
+        hud_win_hide();
+#endif
+        return;
+    }
     if (hud_should_show()) {
         hud_sample(launch_game_proc(), launch_game_pid(), launch_game_hwnd(), launch_game_log_path(),
                    app().now, cfg().perf_hud >= 2);
 #ifdef _WIN32
-        if (!g_ov_showing && ensure_overlay_window()) {
-            ov_position_on_game_monitor();
-            ov_set_clickthrough(true);
-            g_ov_interactive = false;
-            g_ov_showing = true;
-            if (HWND h = ov_hwnd()) {
-                int mx = 0, my = 0, mw = 1280, mh = 720;
-                monitor_rect_for_hwnd(launch_game_hwnd(), mx, my, mw, mh);
-                SetWindowPos(h, HWND_TOPMOST, mx, my, mw, mh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                ShowWindow(h, SW_SHOWNOACTIVATE);
-            }
-        }
+        hud_win_render_layered(app().now);
 #endif
-    } else if (g_ov_showing && app().now >= g_cap_toast_until) {
-        ov_win_hide();
+    } else {
+#ifdef _WIN32
+        hud_win_hide();
+#endif
+        if (g_ov_showing && app().now >= g_cap_toast_until) ov_win_hide();
     }
 }
 
@@ -327,14 +515,20 @@ void overlay_capture_screenshot(SDL_Window *main_win) {
         target_hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(main_win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
     }
 
-    // If our transparent overlay is currently visible over the game, briefly hide it so the shot is 100% unobstructed
-    bool hid_ov = false;
+    // If our transparent overlay or corner HUD pill is visible over the game, briefly hide them for a clean capture
+    bool hid_ov = false, hid_hud = false;
 #ifdef _WIN32
+    if (running && g_hud_visible && g_hud_hwnd) {
+        ShowWindow(g_hud_hwnd, SW_HIDE);
+        hid_hud = true;
+    }
     if (running && g_ov_showing && ov_hwnd()) {
         ShowWindow(ov_hwnd(), SW_HIDE);
+        hid_ov = true;
+    }
+    if (hid_ov || hid_hud) {
         dwm_flush_safe();
         SDL_Delay(35);
-        hid_ov = true;
     }
 #endif
 
@@ -342,6 +536,7 @@ void overlay_capture_screenshot(SDL_Window *main_win) {
     std::string saved = album_take_screenshot(target_hwnd, rp, !(running && game_frozen()));
 
 #ifdef _WIN32
+    if (hid_hud && g_hud_hwnd && !g_ov_interactive) ShowWindow(g_hud_hwnd, SW_SHOWNOACTIVATE);
     if (hid_ov && ov_hwnd()) {
         ShowWindow(ov_hwnd(), g_ov_interactive ? SW_SHOW : SW_SHOWNOACTIVATE);
         if (g_ov_interactive) launch_wake_hwnd(ov_hwnd(), true);
@@ -377,6 +572,9 @@ void overlay_close() {
 
 void overlay_on_game_exit() {
     g_cap_toast_until = -10.0;
+#ifdef _WIN32
+    hud_win_hide();
+#endif
     if (g_ov_showing) ov_win_hide();
     if (g_from_game) overlay_close();
     else g_close_armed = g_force_armed = -10.0;
@@ -406,6 +604,9 @@ void overlay_toggle(SDL_Window *main_win) {
 
 void overlay_open_from_game(SDL_Window *main_win) {
     App &a = app();
+#ifdef _WIN32
+    hud_win_hide();
+#endif
     // Pause the game immediately before showing the overlay so navigation never bleeds controller input into the game
     launch_overlay_pause(true);
     g_open = true;

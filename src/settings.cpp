@@ -7,6 +7,7 @@
 
 #include "cache.h"
 #include "config.h"
+#include "console_mode.h"
 #include "covers.h"
 #include "discord_rpc.h"
 #include "draw.h"
@@ -105,13 +106,15 @@ static const std::vector<DriveInfo> &cached_drives(bool force = false) {
 }
 
 // ======================= System Settings
-enum Cat { CAT_DISPLAY, CAT_SOUND, CAT_THEMES, CAT_COVERS, CAT_LIBRARY, CAT_STORAGE, CAT_PERF, CAT_CONTROLLERS, CAT_ABOUT, CAT_N };
-static const char *kCatName[] = {"Display", "Sound", "Themes", "Cover art", "Ports on this PC", "Storage", "Performance", "Controllers", "About Sanctum"};
-static const Icon kCatIcon[] = {IC_DISPLAY, IC_SOUND, IC_PALETTE, IC_FOLDER, IC_LIBRARY, IC_STORAGE, IC_UP, IC_PAD, IC_INFO};
+enum Cat { CAT_DISPLAY, CAT_SOUND, CAT_THEMES, CAT_COVERS, CAT_LIBRARY, CAT_STORAGE, CAT_PERF, CAT_CONSOLE, CAT_CONTROLLERS, CAT_ABOUT, CAT_N };
+static const char *kCatName[] = {"Display", "Sound", "Themes", "Cover art", "Ports on this PC", "Storage", "Performance", "Console Mode", "Controllers", "About Sanctum"};
+static const Icon kCatIcon[] = {IC_DISPLAY, IC_SOUND, IC_PALETTE, IC_FOLDER, IC_LIBRARY, IC_STORAGE, IC_UP, IC_POWER, IC_PAD, IC_INFO};
 static int g_cat = 0, g_row = 0;
 static float g_scroll = 0.0f;
 static bool g_in_rows = false;
 static bool g_startup_loaded = false, g_startup_on = false;
+static bool g_shell_loaded = false, g_shell_on = false;
+static double g_shell_armed = -10.0;
 
 struct Row {
     std::string label, value;
@@ -136,6 +139,7 @@ enum {
     R_STOR_DRIVE, R_STOR_CLEAR_DL, R_STOR_OPEN_BAK, R_STOR_PORT,
     R_SYNC_DIR, R_SYNC_AUTO, R_SYNC_ALL, R_SYNC_CLEAR,
     R_PERF_MODE, R_PERF_HUD, R_PERF_POWER, R_PERF_TRIM, R_PERF_CLEAR_CACHE,
+    R_CON_MODE, R_CON_KILL_EXP, R_CON_QUIET, R_CON_EXTREME, R_CON_SHELL, R_CON_EXIT_DESKTOP,
     R_PADS, R_LAYOUT, R_ICONS, R_RUMBLE, R_RUMBLE_STR, R_DEADZONE, R_GUIDE_OVERLAY, R_GUIDE_GAMEBAR, R_FORCE_CHORD,
     R_UPDATE, R_AUTO_UPDATE, R_DISCORD_RPC, R_STARTUP, R_SHORTCUT_DESKTOP, R_SHORTCUT_START, R_COPY_DIAG,
     R_INFO
@@ -496,6 +500,38 @@ static std::vector<Row> rows_of(int cat) {
         r.push_back({"Clear Sanctum caches", armed ? "Press again to clear (keeps saves & games)" : "Thumbnails, size index & downloads", R_PERF_CLEAR_CACHE});
         break;
     }
+    case CAT_CONSOLE: {
+        if (!g_shell_loaded) { g_shell_loaded = true; g_shell_on = demo_mode() ? false : console_shell_is_enabled(); }
+        ConsoleStats st = console_mode_stats();
+        {
+            Row hdr;
+            hdr.label = "SANCTUM CONSOLE OS MODE";
+            hdr.value = st.active ? "Active now" : "Reversible · crash-safe watchdog";
+            hdr.id = R_INFO;
+            hdr.section_hdr = true;
+            r.push_back(std::move(hdr));
+        }
+        r.push_back({"Live status", demo_mode() ? "Inactive  ·  Standard Windows desktop" : console_mode_summary(), R_INFO});
+        r.push_back({"Console Mode (lightweight console shell while open)", "", R_CON_MODE, true, c.console_mode || st.active});
+        r.push_back({"Stop Windows Explorer shell completely", "", R_CON_KILL_EXP, true, c.console_kill_explorer});
+        r.push_back({"Close Windows clutter & EcoQoS background apps", "", R_CON_QUIET, true, c.console_quiet_apps});
+        r.push_back({"Extreme Service Trim (Admin · pauses 12 services)", "", R_CON_EXTREME, true, c.console_extreme_trim});
+        {
+            Row hdr;
+            hdr.label = "STARTUP SHELL & RECOVERY";
+            hdr.value = g_shell_on ? "HKCU Winlogon Shell enabled" : "Standard Windows boot";
+            hdr.id = R_INFO;
+            hdr.section_hdr = true;
+            r.push_back(std::move(hdr));
+        }
+        bool shell_armed = app().now - g_shell_armed < 4.0;
+        r.push_back({shell_armed ? "Press again to confirm Console Shell boot" : "Boot straight into Sanctum (replace Explorer shell)",
+                     "", R_CON_SHELL, true, g_shell_on});
+        if (st.active || console_mode_is_shell_boot())
+            r.push_back({"Exit to Windows Desktop", "Restores Explorer, taskbar & paused services", R_CON_EXIT_DESKTOP});
+        r.push_back({"Safety & recovery", "Watchdog recovers Explorer on crash · Ctrl+Shift+Esc works", R_INFO});
+        break;
+    }
     case CAT_CONTROLLERS: {
         static const char *const layouts[] = {"Automatic", "Nintendo (A right)", "Xbox (A bottom)"};
         static const char *const icons[] = {"Automatic", "Nintendo", "Xbox", "PlayStation"};
@@ -803,6 +839,74 @@ static void act(const Row &r) {
             sound_play(SFX_ERROR);
             toast("Press again to clear Sanctum caches (saves & games stay safe)", 4);
         }
+        return;
+    case R_CON_MODE:
+        if (demo_mode()) { sound_play(SFX_ERROR); toast("Demo mode: Console Mode unavailable"); return; }
+        if (console_mode_stats().active) {
+            c.console_mode = false;
+            console_mode_exit(true);
+            sound_play(SFX_TOGGLE_OFF);
+            toast("Exited Console Mode (Windows Desktop restored)", 3.5);
+        } else {
+            c.console_mode = true;
+            config_save();
+            console_mode_enter(app().window);
+            sound_play(SFX_TOGGLE_ON);
+            toast("Entered Console Mode (" + console_mode_summary() + ")", 4.0);
+            return;
+        }
+        break;
+    case R_CON_KILL_EXP:
+        c.console_kill_explorer = !c.console_kill_explorer;
+        sound_play(c.console_kill_explorer ? SFX_TOGGLE_ON : SFX_TOGGLE_OFF);
+        toast(c.console_kill_explorer ? "Console Mode will stop Explorer (watchdog auto-recovers on exit/crash)"
+                                      : "Console Mode will hide Taskbar & desktop icons without stopping Explorer", 4.0);
+        break;
+    case R_CON_QUIET:
+        c.console_quiet_apps = !c.console_quiet_apps;
+        sound_play(c.console_quiet_apps ? SFX_TOGGLE_ON : SFX_TOGGLE_OFF);
+        toast(c.console_quiet_apps ? "Will close Windows shell clutter & EcoQoS-throttle background apps"
+                                   : "Background apps left untouched in Console Mode", 3.5);
+        break;
+    case R_CON_EXTREME:
+        c.console_extreme_trim = !c.console_extreme_trim;
+        sound_play(c.console_extreme_trim ? SFX_TOGGLE_ON : SFX_TOGGLE_OFF);
+        if (c.console_extreme_trim)
+            toast("Extreme Service Trim enabled (pauses 12 non-gaming services in Console Mode & restores on exit)", 4.5);
+        else
+            toast("Extreme Service Trim off (zero admin prompts)", 3.5);
+        break;
+    case R_CON_SHELL:
+        if (demo_mode()) { sound_play(SFX_ERROR); toast("Demo mode: Windows shell unchanged"); return; }
+        if (g_shell_on) {
+            if (console_shell_set_enabled(false)) {
+                g_shell_on = false;
+                sound_play(SFX_TOGGLE_OFF);
+                toast("Restored standard Windows Desktop shell for next sign-in", 4.0);
+            } else {
+                sound_play(SFX_ERROR);
+                toast("Could not update HKCU Winlogon Shell");
+            }
+        } else if (app().now - g_shell_armed < 4.0) {
+            g_shell_armed = -10.0;
+            if (console_shell_set_enabled(true)) {
+                g_shell_on = true;
+                sound_play(SFX_TOGGLE_ON);
+                toast("Console Shell enabled (Restore-Windows-Desktop.bat saved beside Sanctum)", 5.0);
+            } else {
+                sound_play(SFX_ERROR);
+                toast("Could not set HKCU Winlogon Shell");
+            }
+        } else {
+            g_shell_armed = app().now;
+            sound_play(SFX_ERROR);
+            toast("Press again to boot straight into Sanctum (replaces Explorer for your account only)", 4.5);
+        }
+        return;
+    case R_CON_EXIT_DESKTOP:
+        sound_play(SFX_BACK);
+        console_mode_exit(true);
+        app().quit = true;
         return;
     case R_PADS: go(SCR_CONTROLLERS); return;
     case R_RUMBLE:

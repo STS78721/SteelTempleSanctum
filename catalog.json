@@ -31,7 +31,7 @@
       "launcher": "MasterSwordLauncher.exe",
       "accent": "#2F9E5A",
       "deep": "#7A5A12",
-      "log": "mastersword_log.txt",
+      "log": "hookshot_log.txt",
       "settings_url": "https://raw.githubusercontent.com/STS78721/SteelTempleSanctum/main/assets/settings/mastersword.json"
     },
     {
