@@ -56,13 +56,15 @@ static const Profile kProfiles[] = {
     // wins over <game>.ini (runtime/cfg.c)
     {"slowseparation", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"ff.exe"}, {}, "logs\\ff.log", nullptr},
     {"shadowracket", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"mtf.exe"}, {}, "logs\\mtf.log", nullptr},
-    // DKB: dkb.exe with the player's exefs and packed romfs (DKBLauncher.py launch_game)
-    {"dkb-bananas", {}, {"DKB_GPU_NAME={gpu}", "!NS2_SHOW_LAUNCHER=0"}, {"dkb.exe", "exefs\\main", "romfs\\romfs.bin"}, {}, "logs\\dkb.log", nullptr},
+    // DKB: dkb.exe (Pure-Rust 0.3.0 packs to romfs_packed\romfs.bin; older builds used romfs\romfs.bin)
+    {"dkb-bananas", {}, {"DKB_GPU_NAME={gpu}", "!NS2_SHOW_LAUNCHER=0"}, {"dkb.exe"}, {}, "logs\\dkb.log", nullptr},
     {"wonderbloom", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"smbw.exe"}, {}, "logs\\smbw.log", nullptr},
     {"yatmb", {}, {"!NS2_SHOW_LAUNCHER=0", "!YATMB_SHOW_LAUNCHER=0"}, {"yatmb.exe"}, {}, "logs\\yatmb.log", nullptr},
     {"orbit", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"orbitals.exe"}, {}, "logs\\orbitals.log", nullptr},
     {"sunhound", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"starfox.exe"}, {}, "logs\\starfox.log", nullptr},
     {"byeguide", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"welcometour.exe"}, {}, "logs\\welcometour.log", nullptr},
+    {"skywardtears", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"totk.exe"}, {}, "logs\\totk.log", nullptr},
+    {"wildwinds", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"botw.exe"}, {}, "logs\\botw.log", nullptr},
 };
 
 static const Profile *profile_of(const Port &p) {

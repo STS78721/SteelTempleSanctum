@@ -321,7 +321,7 @@ void home_frame() {
         }
         return last_played(x) > last_played(y);
     });
-    const int kHomeRowCap = 12;
+    const int kHomeRowCap = 16;
     if ((int)order.size() > kHomeRowCap) {
         // Keep focused game visible if SANCTUM_FOCUS targeted an item beyond the cap
         bool has_cur = false;

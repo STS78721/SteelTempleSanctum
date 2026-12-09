@@ -26,7 +26,7 @@
 namespace sanctum {
 
 static std::vector<Port> g_ports = {
-    {"mkw-thwomp", "Mario Kart World", "MKW-THWOMP", "STS78721/MKW-THWOMP", "0.2.3c", "204 MB", "mariokartworld", "MKW",
+    {"mkw-thwomp", "Mario Kart World", "MKW-THWOMP", "STS78721/MKW-THWOMP", "0.2.3e", "204 MB", "mariokartworld", "MKW",
      "mkw.exe", "mkwgame.id", nullptr, "MKW-THWOMP", {IM_COL32(232, 36, 48, 255), IM_COL32(90, 12, 18, 255)}},
     {"mastersword", "The Legend of Zelda: Ocarina of Time", "MasterSword", "STS78721/OOT-MASTERSWORD", "0.2.4", "176 MB",
      "ocarinaoftime", "OoT", "mastersword.exe", nullptr, "MasterSwordLauncher.exe", nullptr,
@@ -40,25 +40,31 @@ static std::vector<Port> g_ports = {
     {"shadowracket", "Mario Tennis Fever", "ShadowRacket", "STS78721/MTF-ShadowRacket", "Alpha-0.1.4", "158 MB",
      "mariotennisfever", "MTF", "mtf.exe", nullptr, "MTFLauncher.exe", "MTF-ShadowRacket",
      {IM_COL32(204, 242, 42, 255), IM_COL32(18, 36, 24, 255)}},
-    {"dkb-bananas", "Donkey Kong Bananza", "dkb-BANANAS", "STS78721/dkb-BANANAS", "Alpha-1g", "321 MB",
-     "donkeykongbananza", "DKB", "dkb.exe", nullptr, "DKBLauncher.exe", nullptr,
-     {IM_COL32(242, 181, 28, 255), IM_COL32(90, 50, 16, 255)}},
+    {"dkb-bananas", "Donkey Kong Bananza", "dkb-BANANAS", "STS78721/dkb-BANANAS", "0.3.0", "101 MB",
+     "donkeykongbananza", "DKB", "dkb.exe", nullptr, "DKBLauncher.exe", "DKB",
+     {IM_COL32(255, 212, 38, 255), IM_COL32(14, 10, 18, 255)}},
     // WonderBloom: the start screen is inside smbw.exe (no separate launcher program); its setup is the release zip
     {"wonderbloom", "Super Mario Bros. Wonder", "WonderBloom", "STS78721/SMBWONDERBLOOM", "0.2.1", "143 MB",
      "supermariobroswonder", "SMBW", "smbw.exe", nullptr, nullptr, nullptr,
      {IM_COL32(156, 72, 232, 255), IM_COL32(38, 16, 72, 255)}},
-    {"yatmb", "Yoshi and the Mysterious Book", "YATMB", "STS78721/YATMB", "0.1.2", "156 MB",
+    {"yatmb", "Yoshi and the Mysterious Book", "YATMB", "STS78721/YATMB", "0.3.2", "103 MB",
      "yoshiandthemysteriousbook", "YATMB", "yatmb.exe", nullptr, "YATMBLauncher.exe", "YATMB",
      {IM_COL32(96, 226, 68, 255), IM_COL32(14, 38, 22, 255)}},
-    {"orbit", "Orbitals", "ORBIT", "STS78721/ORBIT", "0.1.1", "159 MB",
+    {"orbit", "Orbitals", "ORBIT", "STS78721/ORBIT", "0.3.0", "104 MB",
      "orbitals", "ORB", "orbitals.exe", nullptr, "OrbitalsLauncher.exe", "Orbitals",
      {IM_COL32(76, 201, 255, 255), IM_COL32(10, 17, 36, 255)}},
-    {"sunhound", "Star Fox", "SUNHOUND", "STS78721/SUNHOUND", "0.1.0", "156 MB",
+    {"sunhound", "Star Fox", "SUNHOUND", "STS78721/SUNHOUND", "0.3.0", "102 MB",
      "starfox", "SF", "starfox.exe", nullptr, "StarFoxLauncher.exe", "StarFox",
      {IM_COL32(0, 229, 160, 255), IM_COL32(5, 11, 20, 255)}},
     {"byeguide", "Nintendo Switch 2 Welcome Tour", "BYEGUIDE", "STS78721/BYEGUIDE", "0.1.0", "158 MB",
      "nintendoswitch2welcometour", "WT", "welcometour.exe", nullptr, "WelcomeTourLauncher.exe", "WelcomeTour",
      {IM_COL32(0, 200, 238, 255), IM_COL32(11, 14, 22, 255)}},
+    {"skywardtears", "The Legend of Zelda: Tears of the Kingdom (NS2)", "SkywardTears", "STS78721/SkywardTears", "0.2.0",
+     "104 MB", "tearsofthekingdomnintendoswitch2edition", "ST", "totk.exe", "SkywardLauncher.exe", "SkywardLauncher.exe",
+     "SkywardTears", {IM_COL32(56, 217, 255, 255), IM_COL32(11, 19, 36, 255)}},
+    {"wildwinds", "The Legend of Zelda: Breath of the Wild (NS2)", "WildWinds", "STS78721/WildWinds", "", "",
+     "breathofthewild", "WW", "botw.exe", nullptr, "WildWindsLauncher.exe", "WildWinds",
+     {IM_COL32(76, 212, 255, 255), IM_COL32(10, 27, 42, 255)}},
 };
 
 static int g_builtin_count = (int)g_ports.size();
@@ -102,15 +108,25 @@ static void apply_known_versions(const Port &p, std::vector<Install> &v);
 static bool version_newer(const std::string &a, const std::string &b);
 static bool is_dev_path(const std::string &dir);
 
-bool port_files(const Port &p, const std::string &dir) {
-    return exists(dir + "\\" + p.exe) || (p.launcher && exists(dir + "\\" + p.launcher));
-}
-bool port_ready(const Port &p, const Install &in) { return exists(in.dir + "\\" + p.exe); }
-
 static std::string lower(std::string s) {
     for (char &c : s) c = (char)SDL_tolower((unsigned char)c);
     return s;
 }
+
+// Switch 2 SkywardTears shares totk.exe with Switch 1 TotK; distinguish them by NS2 markers or folder path.
+static bool is_skyward_totk_dir(const std::string &dir) {
+    if (exists(dir + "\\SkywardLauncher.exe") || exists(dir + "\\ns2_xlate.id") || exists(dir + "\\title.json"))
+        return true;
+    std::string l = lower(dir);
+    return l.find("skywardtears") != std::string::npos || l.find("totkns2") != std::string::npos ||
+           l.find("totk switch 2") != std::string::npos;
+}
+
+bool port_files(const Port &p, const std::string &dir) {
+    if (p.id && strcmp(p.id, "totk") == 0 && is_skyward_totk_dir(dir)) return false;
+    return exists(dir + "\\" + p.exe) || (p.launcher && exists(dir + "\\" + p.launcher));
+}
+bool port_ready(const Port &p, const Install &in) { return exists(in.dir + "\\" + p.exe); }
 
 std::string mb(long long b) {
     char s[32];
@@ -148,12 +164,15 @@ PortState Port::state() const {
     // only when the installed version is an older release of this port: a newer local build is no "update"
     for (const Release &r : releases)
         if (tag_key(r.tag) == have) return version_newer(latest_tag(), b->version) ? PORT_UPDATE : PORT_INSTALLED;
-    return releases.empty() && known_tag && version_newer(known_tag, b->version) ? PORT_UPDATE : PORT_INSTALLED;
+    return releases.empty() && known_tag && *known_tag && version_newer(known_tag, b->version) ? PORT_UPDATE : PORT_INSTALLED;
 }
 
 static std::string read_version(const std::string &dir, const char *exe = nullptr);
 
 static bool folder_matches_port(const Port &p, const std::string &dir) {
+    if (p.id && strcmp(p.id, "totk") == 0 && is_skyward_totk_dir(dir)) return false;
+    if (p.id && strcmp(p.id, "skywardtears") == 0 && exists(dir + "\\totk.exe") && is_skyward_totk_dir(dir))
+        return true;
     bool game = exists(dir + "\\" + p.exe) && (!p.also || exists(dir + "\\" + p.also));
     return game || (p.launcher && exists(dir + "\\" + p.launcher));
 }
@@ -472,7 +491,9 @@ static void check_folder(const std::string &dir, const char *const *names, int c
     };
     for (size_t i = 0; i < sp.size(); ++i) {
         const ScanPort &p = sp[i];
-        bool game = has(p.exe) && (p.also.empty() || has(p.also));
+        if (p.id == "totk" && is_skyward_totk_dir(dir)) continue;
+        bool game = has(p.exe) && (p.also.empty() || has(p.also) || exists(dir + "\\" + p.also));
+        if (p.id == "skywardtears" && has(p.exe) && is_skyward_totk_dir(dir)) game = true;
         if (!game && !has(p.launcher)) continue;
         Install in;
         in.dir = dir;
@@ -667,8 +688,8 @@ int catalog_merge_json(const std::string &json_text) {
         b.title = title;
         b.name = name;
         b.repo = repo;
-        b.known_tag = ktag.empty() ? "0.1.0" : ktag;
-        b.known_size = ksize.empty() ? "150 MB" : ksize;
+        b.known_tag = ktag;
+        b.known_size = ksize;
         b.cover_key = it["cover_key"].str().empty() ? tag_key(title) : it["cover_key"].str();
         b.mono = it["mono"].str().empty() ? name.substr(0, 4) : it["mono"].str();
         b.exe = exe;
@@ -1401,7 +1422,7 @@ void version_probe_start() {
         const Port &p = g_ports[i];
         std::vector<std::string> tags;
         for (const Release &r : p.releases) tags.push_back(r.tag);
-        if (tags.empty() && p.known_tag) tags.push_back(p.known_tag);
+        if (tags.empty() && p.known_tag && *p.known_tag) tags.push_back(p.known_tag);
         std::string sig = port_tags_signature(p);
         std::string stem = exe_stem_of(p.exe);
         for (int pass = 0; pass < 3; ++pass)

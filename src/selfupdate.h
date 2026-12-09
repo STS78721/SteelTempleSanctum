@@ -11,7 +11,7 @@
 #pragma once
 #include <string>
 
-#define SANCTUM_VERSION "1.2.4"
+#define SANCTUM_VERSION "1.2.5"
 
 namespace sanctum {
 

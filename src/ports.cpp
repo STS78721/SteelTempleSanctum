@@ -17,10 +17,13 @@ namespace sanctum {
 static bool g_sel[64];
 static int g_pkg[64];          // ASSET_PORTABLE or ASSET_WIZARD, per port
 static int g_focus = 0;        // a card, or ports().size() for the Download button
+static float g_ports_scroll = 0.0f;
+static float g_ports_target = 0.0f;
+static bool g_ports_ensure = false;
 static const int kCols = 3;
 
 void get_ports_select(int port) {
-    if (port >= 0 && port < 64) g_sel[port] = true, g_focus = port;
+    if (port >= 0 && port < 64) g_sel[port] = true, g_focus = port, g_ports_ensure = true;
     go(SCR_PORTS);
 }
 
@@ -94,26 +97,44 @@ void ports_frame() {
         if (ps[i].state() == PORT_UPDATE && !install_queued(i)) ++upd_avail;
     int max_focus = upd_avail > 0 ? n + 1 : n;   // n = Download, n+1 = Update all
     if (g_focus > max_focus) g_focus = max_focus;
+    bool moved = false;
     switch (a.nav) {
     case NAV_LEFT:
         if (g_focus == n + 1) { g_focus = n; sound_play(SFX_MOVE); }
-        else if (g_focus < n && g_focus % kCols) { g_focus--; sound_play(SFX_MOVE); }
+        else if (g_focus < n && g_focus % kCols) { g_focus--; moved = true; sound_play(SFX_MOVE); }
         else sound_play(SFX_EDGE);
         break;
     case NAV_RIGHT:
         if (g_focus == n && upd_avail > 0) { g_focus = n + 1; sound_play(SFX_MOVE); }
-        else if (g_focus < n - 1 && g_focus % kCols != kCols - 1) { g_focus++; sound_play(SFX_MOVE); }
+        else if (g_focus < n - 1 && g_focus % kCols != kCols - 1) { g_focus++; moved = true; sound_play(SFX_MOVE); }
         else sound_play(SFX_EDGE);
         break;
     case NAV_UP:
-        if (g_focus >= n) { g_focus = std::max(0, n - 1); sound_play(SFX_MOVE); }
-        else if (g_focus >= kCols) { g_focus -= kCols; sound_play(SFX_MOVE); }
+        if (g_focus >= n) { g_focus = std::max(0, n - 1); moved = true; sound_play(SFX_MOVE); }
+        else if (g_focus >= kCols) { g_focus -= kCols; moved = true; sound_play(SFX_MOVE); }
         else sound_play(SFX_EDGE);
         break;
     case NAV_DOWN:
-        if (g_focus + kCols < n) { g_focus += kCols; sound_play(SFX_MOVE); }
-        else if (g_focus < n) { g_focus = upd_avail > 0 ? n + 1 : n; sound_play(SFX_MOVE); }
+        if (g_focus < n && (g_focus / kCols) < (n - 1) / kCols) {
+            g_focus = std::min(n - 1, g_focus + kCols);
+            moved = true;
+            sound_play(SFX_MOVE);
+        } else if (g_focus < n) { g_focus = upd_avail > 0 ? n + 1 : n; sound_play(SFX_MOVE); }
         else sound_play(SFX_EDGE);
+        break;
+    case NAV_L:
+        if (g_focus < n) {
+            int next = std::max(0, g_focus - kCols * 3);
+            if (next != g_focus) { g_focus = next; moved = true; sound_play(SFX_MOVE); }
+            else sound_play(SFX_EDGE);
+        }
+        break;
+    case NAV_R:
+        if (g_focus < n) {
+            int next = std::min(n - 1, g_focus + kCols * 3);
+            if (next != g_focus) { g_focus = next; moved = true; sound_play(SFX_MOVE); }
+            else sound_play(SFX_EDGE);
+        }
         break;
     case NAV_A:
         if (g_focus == n) start_downloads();
@@ -137,58 +158,104 @@ void ports_frame() {
     default: break;
     }
 
+    int installed_n = 0;
+    for (int i = 0; i < n; ++i)
+        if (!ps[i].installs.empty()) ++installed_n;
+
     background(0);
     status_bar();
-    text(96, 88, 30, p.text, "Get ports");
-    text(96, 128, 16, p.soft, "Choose the ports to download. Each one comes from its own GitHub release; Sanctum never downloads game files.");
+    text(96, 84, 30, p.text, "Get ports");
+    std::string meta = std::to_string(n) + (n == 1 ? " port" : " ports") + "  ·  " +
+                       std::to_string(installed_n) + " on this PC";
+    text(1184, 96, 15, p.soft, meta.c_str(), 1.0f);
+    text(96, 122, 16, p.soft, "Choose the ports to download. Each one comes from its own GitHub release; Sanctum never downloads game files.");
     std::string gs = github_status();
     if (github_busy() && ps[0].releases.empty()) gs = "Asking GitHub for the latest releases...";
-    if (!gs.empty()) text(96, 150, 14, p.warn, fit(14, gs, 1088).c_str());
+    if (!gs.empty()) text(96, 146, 14, p.warn, fit(14, gs, 1088).c_str());
+
+    // Scrollable 3-column grid above the pinned summary/action bar
+    const float cw = 352.0f, ch = 112.0f, gx = 18.0f, gy = 14.0f, step = ch + gy;
+    const float x0 = 96.0f, y0 = 180.0f, view_h = 364.0f;
+    const int rows = (n + kCols - 1) / kCols;
+    const float total_h = rows > 0 ? rows * step - gy : 0.0f;
+    const float max_scroll = std::max(0.0f, total_h - view_h);
+
+    if (hover(84, y0 - 7, 1120, view_h + 14) && ImGui::GetIO().MouseWheel != 0.0f)
+        g_ports_target -= ImGui::GetIO().MouseWheel * 96.0f;
+    if ((moved || g_ports_ensure) && g_focus < n) {
+        int r = g_focus / kCols;
+        float ry = r * step;
+        if (ry < g_ports_target) g_ports_target = ry;
+        if (ry + ch > g_ports_target + view_h) g_ports_target = ry + ch - view_h;
+        g_ports_ensure = false;
+    }
+    g_ports_target = SDL_clamp(g_ports_target, 0.0f, max_scroll);
+    g_ports_scroll = ease(g_ports_scroll, g_ports_target, 16.0f);
 
     long long total = 0;
     int count = 0;
-    float cw = 352, ch = 116, gx = 18, gy = 16, x0 = 96, y0 = 180;
+    const bool mouse_in_view = a.mouse.y >= y0 - 4.0f && a.mouse.y <= y0 + view_h + 4.0f;
+
+    dl()->PushClipRect(P(84, y0 - 7), P(1204, y0 + view_h + 7), true);
     for (int i = 0; i < n; ++i) {
         const Port &port = ps[i];
-        float x = x0 + (i % kCols) * (cw + gx), y = y0 + (i / kCols) * (ch + gy);
-        if (hover(x, y, cw, ch)) {
+        AssetKind k = package_of(i);
+        const Release *r = port.latest();
+        const Asset *as = r && k != ASSET_OTHER ? r->find(k) : nullptr;
+        if (g_sel[i] && can_get(i) && as) total += as->size, ++count;
+
+        float x = x0 + (i % kCols) * (cw + gx);
+        float y = y0 + (i / kCols) * step - g_ports_scroll;
+        if (y + ch < y0 - 20.0f || y > y0 + view_h + 20.0f) continue;
+
+        if (mouse_in_view && hover(x, y, cw, ch)) {
             if (a.mouse_moved && !a.clicked && g_focus != i) { g_focus = i; sound_play(SFX_MOVE); }
             if (a.clicked) {
                 g_focus = i;
                 if (can_get(i)) { g_sel[i] = !g_sel[i]; sound_play(g_sel[i] ? SFX_TOGGLE_ON : SFX_TOGGLE_OFF); }
-                else if (!port.installs.empty()) { a.game = i; go(SCR_GAME); return; }
+                else if (!port.installs.empty()) { dl()->PopClipRect(); a.game = i; go(SCR_GAME); return; }
+                else if (install_queued(i)) { dl()->PopClipRect(); go(SCR_DOWNLOADS); return; }
             }
         }
         rect(x, y + 5, cw, ch, with_alpha(IM_COL32_BLACK, p.light ? 18 : 60), 16);
         rect(x, y, cw, ch, p.panel, 16);
-        tile(port, x + 12, y + 12, 92, 1, false);
+        tile(port, x + 12, y + 10, 92, 1, false);
         float tx = x + 118;
-        text(tx, y + 14, 17, p.text, fit(17, port.title, cw - 160).c_str());
-        text(tx, y + 38, 14, p.dim, fit(14, std::string("SteelTemple ") + port.name + "  ·  " + port.latest_tag(), cw - 130).c_str());
-        AssetKind k = package_of(i);
-        const Release *r = port.latest();
-        const Asset *as = r && k != ASSET_OTHER ? r->find(k) : nullptr;
+        text(tx, y + 13, 17, p.text, fit(17, port.title, cw - 160).c_str());
+        std::string tag = port.latest_tag();
+        std::string sub = std::string("SteelTemple ") + port.name +
+                          (tag.empty() ? "  ·  Coming soon" : ("  ·  " + tag));
+        text(tx, y + 37, 14, p.dim, fit(14, sub, cw - 130).c_str());
         std::string line;
         ImU32 lc = p.soft;
-        if (!port.installs.empty() && port.state() == PORT_UPDATE) line = "On this PC  ·  update " + port.latest_tag() + " ready", lc = p.accent_text;
+        if (!port.installs.empty() && port.state() == PORT_UPDATE) line = "On this PC  ·  update " + tag + " ready", lc = p.accent_text;
         else if (!port.installs.empty()) line = "On this PC", lc = p.ok;
         else if (install_queued(i)) line = "In Downloads", lc = p.accent_text;
-        else if (!as) line = github_busy() ? "Checking GitHub..." : "No download in this release";
+        else if (!r) line = github_busy() ? "Checking GitHub..." : "Coming soon  ·  no release yet";
+        else if (!as) line = "No download in this release";
         else line = std::string(k == ASSET_WIZARD ? "Setup Wizard" : "Standalone") + "  ·  " + mb(as->size) +
                     (packages(port).size() > 1 ? "   (X changes)" : "");
-        text(tx, y + 66, 14, lc, fit(14, line, cw - 130).c_str());
-        if (!port.installs.empty()) icon(IC_CHECK, x + cw - 28, y + 28, 20, p.ok);
+        text(tx, y + 64, 14, lc, fit(14, line, cw - 130).c_str());
+        if (!port.installs.empty()) icon(IC_CHECK, x + cw - 28, y + 26, 20, p.ok);
         else if (can_get(i)) {
-            float cx = x + cw - 28, cy = y + 28;
+            float cx = x + cw - 28, cy = y + 26;
             if (g_sel[i]) { circle(cx, cy, 14, p.accent); icon(IC_CHECK, cx, cy, 16, IM_COL32_WHITE); }
             else dl()->AddCircle(P(cx, cy), S(13), p.line, 32, S(3));
         }
-        if (g_sel[i] && can_get(i) && as) total += as->size, ++count;
         if (i == g_focus) focus_ring(x, y, cw, ch, 16, 4);
     }
+    dl()->PopClipRect();
 
-    // the summary and the Download / Update all buttons
-    float sy = y0 + ((n + kCols - 1) / kCols) * (ch + gy) + 8;
+    // Scrollbar when the catalog exceeds 3 visible rows
+    if (total_h > view_h) {
+        float thumb_h = std::max(40.0f, view_h * view_h / total_h);
+        float frac = max_scroll > 0.0f ? (g_ports_scroll / max_scroll) : 0.0f;
+        rect(1206, y0, 5, view_h, p.line, 2.5f);
+        rect(1206, y0 + (view_h - thumb_h) * frac, 5, thumb_h, p.soft, 2.5f);
+    }
+
+    // Pinned summary and Download / Update all bar (always visible above hint_bar)
+    const float sy = 566.0f;
     rect(96, sy, 1088, 76, p.panel2, 16);
     std::string s1 = count ? std::to_string(count) + (count == 1 ? " port selected" : " ports selected")
                    : upd_avail ? std::to_string(upd_avail) + (upd_avail == 1 ? " port update available" : " port updates available")
