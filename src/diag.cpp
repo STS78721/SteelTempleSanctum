@@ -275,7 +275,7 @@ std::string export_crash_diagnostics(int port_idx, const Install *in, const Last
 #ifdef _WIN32
     localtime_s(&lt, &now);
 #else
-    localtime_r(&lt, &now);
+    localtime_r(&now, &lt);
 #endif
     char stamp[32];
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &lt);

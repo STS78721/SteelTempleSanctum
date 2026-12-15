@@ -222,7 +222,7 @@ std::string album_take_screenshot(void *target_hwnd, int port_idx, bool allow_pr
 #ifdef _WIN32
     localtime_s(&lt, &now);
 #else
-    localtime_r(&lt, &now);
+    localtime_r(&now, &lt);
 #endif
     char stamp[32];
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &lt);

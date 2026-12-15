@@ -1017,7 +1017,7 @@ static void overlay_frame_impl(SDL_Window *main_win, Nav nav, bool clicked, bool
 #ifdef _WIN32
     localtime_s(&lt, &t);
 #else
-    localtime_r(&lt, &t);
+    localtime_r(&t, &lt);
 #endif
     char clk[24];
     if (cfg().clock_12h) {

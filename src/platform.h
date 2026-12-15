@@ -90,7 +90,7 @@ int display_current_refresh_rate(void *hwnd_opt = nullptr);
 bool display_refresh_override_push(void *hwnd_opt, int target_hz);
 void display_refresh_override_pop();
 
-// Temporarily suppresses Windows' Xbox Game Bar controller Guide button (HKCU\Software\Microsoft\GameBar\
+// Temporarily suppresses Windows' Xbox Game Bar controller Guide button (HKCU\Software\Microsoft\GameBar
 // UseNexusForGameBarEnabled) while Sanctum is running, and restores the user's exact original setting on exit.
 void gamebar_override_set(bool active);
 

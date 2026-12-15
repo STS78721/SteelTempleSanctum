@@ -666,7 +666,7 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
             localtime_s(&lt, &now_t);
 #else
-            localtime_r(&lt, &now_t);
+            localtime_r(&now_t, &lt);
 #endif
             char clk[24];
             if (cfg().clock_12h) {
