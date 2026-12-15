@@ -22,10 +22,19 @@
 #include "sound.h"
 #include "sync.h"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
+#else
+#include <cstdio>
+#include <cstdlib>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace sanctum {
 
@@ -55,16 +64,17 @@ static const Profile kProfiles[] = {
     // NS2_SHOW_LAUNCHER=0: the universal runtime's own start screen (runtime/ui/launcher) is skipped; the environment
     // wins over <game>.ini (runtime/cfg.c)
     {"slowseparation", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"ff.exe"}, {}, "logs\\ff.log", nullptr},
-    {"shadowracket", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"mtf.exe"}, {}, "logs\\mtf.log", nullptr},
+    {"shadowracket", {}, {"!NS2_SHOW_LAUNCHER=0", "!MTF_SHOW_LAUNCHER=0"}, {"mtf.exe"}, {}, "logs\\mtf.log", nullptr},
     // DKB: dkb.exe (Pure-Rust 0.3.0 packs to romfs_packed\romfs.bin; older builds used romfs\romfs.bin)
-    {"dkb-bananas", {}, {"DKB_GPU_NAME={gpu}", "!NS2_SHOW_LAUNCHER=0"}, {"dkb.exe"}, {}, "logs\\dkb.log", nullptr},
+    {"dkb-bananas", {}, {"DKB_GPU_NAME={gpu}", "!NS2_SHOW_LAUNCHER=0", "!DKB_SHOW_LAUNCHER=0"}, {"dkb.exe"}, {}, "logs\\dkb.log", nullptr},
     {"wonderbloom", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"smbw.exe"}, {}, "logs\\smbw.log", nullptr},
     {"yatmb", {}, {"!NS2_SHOW_LAUNCHER=0", "!YATMB_SHOW_LAUNCHER=0"}, {"yatmb.exe"}, {}, "logs\\yatmb.log", nullptr},
     {"orbit", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"orbitals.exe"}, {}, "logs\\orbitals.log", nullptr},
     {"sunhound", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"starfox.exe"}, {}, "logs\\starfox.log", nullptr},
     {"byeguide", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"welcometour.exe"}, {}, "logs\\welcometour.log", nullptr},
-    {"skywardtears", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"totk.exe"}, {}, "logs\\totk.log", nullptr},
+    {"skywardtears", {}, {"!NS2_SHOW_LAUNCHER=0", "!TOTK_SHOW_LAUNCHER=0"}, {"totk.exe"}, {}, "logs\\totk.log", nullptr},
     {"wildwinds", {}, {"!NS2_SHOW_LAUNCHER=0"}, {"botw.exe"}, {}, "logs\\botw.log", nullptr},
+    {"smpj-dicebreaker", {}, {"!NS2_SHOW_LAUNCHER=0", "!SMPJ_SHOW_LAUNCHER=0"}, {"smpj.exe"}, {}, "logs\\smpj.log", nullptr},
 };
 
 static const Profile *profile_of(const Port &p) {
@@ -74,13 +84,13 @@ static const Profile *profile_of(const Port &p) {
 }
 
 static std::string port_log_rel(const Port &p) {
-    if (!p.log_rel.empty()) return p.log_rel;
-    if (const Profile *pr = profile_of(p); pr && pr->log) return pr->log;
+    if (!p.log_rel.empty()) return pnorm(p.log_rel);
+    if (const Profile *pr = profile_of(p); pr && pr->log) return pnorm(pr->log);
     if (!p.custom && p.exe && p.exe[0]) {
         std::string stem = p.exe;
         if (stem.size() > 4 && SDL_strcasecmp(stem.c_str() + stem.size() - 4, ".exe") == 0)
             stem.resize(stem.size() - 4);
-        if (!stem.empty()) return "logs\\" + stem + ".log";
+        if (!stem.empty()) return std::string("logs") + SANCTUM_SEP + stem + ".log";
     }
     return {};
 }
@@ -88,12 +98,19 @@ static std::string port_log_rel(const Port &p) {
 static bool exists(const std::string &p) { return SDL_GetPathInfo(p.c_str(), nullptr); }
 
 std::string missing_for_play(const Port &p, const Install &in) {
+#ifndef _WIN32
+    return port_executable_path(p, in.dir, false).empty() ? (p.exe ? p.exe : "game") : "";
+#else
     const Profile *pr = profile_of(p);
     if (!pr) return exists(in.dir + "\\" + p.exe) ? "" : p.exe;
+    // MasterSword 0.3.0+ uses organized data\image.bin (with in-place .nup or romfs) and launches MasterSword.exe directly.
+    if (!strcmp(p.id, "mastersword") && exists(in.dir + "\\" + p.exe) && exists(in.dir + "\\data\\image.bin"))
+        return "";
     std::string miss;
     for (const char *f : pr->ready)
         if (!exists(in.dir + "\\" + f)) miss += (miss.empty() ? "" : ", ") + std::string(f);
     return miss;
+#endif
 }
 
 bool can_play(const Port &p, const Install &in) { return missing_for_play(p, in).empty(); }
@@ -101,9 +118,10 @@ bool can_play(const Port &p, const Install &in) { return missing_for_play(p, in)
 static std::string gpu_vendor() {
     static std::string v;
     if (!v.empty()) return v;
+    v = "Other";
+#ifdef _WIN32
     DISPLAY_DEVICEW d{};
     d.cb = sizeof d;
-    v = "Other";
     for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &d, 0); ++i) {
         if (!(d.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE)) continue;
         std::wstring s = d.DeviceString;
@@ -112,6 +130,20 @@ static std::string gpu_vendor() {
         else if (s.find(L"Intel") != std::wstring::npos) v = "Intel";
         break;
     }
+#else
+    for (int c = 0; c < 4; ++c) {
+        char p[64];
+        SDL_snprintf(p, sizeof p, "/sys/class/drm/card%d/device/vendor", c);
+        size_t n = 0;
+        if (char *d = (char *)SDL_LoadFile(p, &n)) {
+            std::string s(d, n);
+            SDL_free(d);
+            if (s.find("0x10de") != std::string::npos) { v = "NVIDIA"; break; }
+            if (s.find("0x1002") != std::string::npos) { v = "AMD"; break; }
+            if (s.find("0x8086") != std::string::npos) { v = "Intel"; break; }
+        }
+    }
+#endif
     return v;
 }
 
@@ -127,11 +159,15 @@ static std::string expand(const char *t, const Install &in) {
 }
 
 // ---- the running game
+#ifdef _WIN32
 static HANDLE g_proc = nullptr;
+static DWORD g_pid = 0;
+#else
+static pid_t g_pid = 0;
+#endif
 static int g_port = -1;
 static Install g_in;
 static Uint64 g_started;
-static DWORD g_pid;
 static bool g_starting;   // started, its window not up yet: Sanctum shows Starting and keeps the foreground
 static bool g_suspended = false;
 static bool g_overlay_paused = false;   // soft-frozen while Quick Overlay / Sanctum is in front (blocks background pad bleed)
@@ -141,6 +177,7 @@ static Uint64 g_suspend_at = 0;
 static Uint64 g_suspended_ms = 0;
 static std::map<int, LastRun> g_last;
 
+#ifdef _WIN32
 using NtProcFn = LONG (NTAPI *)(HANDLE);
 static NtProcFn nt_suspend_fn() {
     static NtProcFn fn = (NtProcFn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSuspendProcess");
@@ -172,6 +209,7 @@ static std::wstring quote_arg_w(const std::wstring &s) {
     out += L'"';
     return out;
 }
+#endif
 
 // the last-run check runs on a worker (THWOMP's checker is a Python start, about a second)
 static std::mutex g_lock;
@@ -214,15 +252,16 @@ static void apply_custom_env(SDL_Environment *env, const std::string &spec) {
 
 std::string port_save_dir(const Port &p, const Install &in) {
     if (!strcmp(p.id, "mastersword")) {
-        if (exists(in.dir + "\\user\\save")) return in.dir + "\\user\\save";
-        if (exists(in.dir + "\\user")) return in.dir + "\\user";
+        if (exists(in.dir + SANCTUM_SEP "user" SANCTUM_SEP "save")) return in.dir + SANCTUM_SEP "user" SANCTUM_SEP "save";
+        if (exists(in.dir + SANCTUM_SEP "user")) return in.dir + SANCTUM_SEP "user";
         return {};
     }
-    for (const char *rel : {"profile", "saves", "save", "user\\save"})
-        if (exists(in.dir + "\\" + rel)) return in.dir + "\\" + rel;
+    for (const char *rel : {"profile", "saves", "save", "user" SANCTUM_SEP "save"})
+        if (exists(in.dir + SANCTUM_SEP + rel)) return in.dir + SANCTUM_SEP + rel;
     return {};
 }
 
+#ifdef _WIN32
 static HWND hwnd_of(SDL_Window *w) {
     return (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(w), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
 }
@@ -261,8 +300,12 @@ bool launch(SDL_Window *w, int port_i, const Install &in, bool own_launcher) {
         if (!sc.args.empty())
             for (auto &a : split_args(sc.args)) argv.push_back(std::move(a));
     }
-    if (play && pr)
-        for (const char *a : pr->args) argv.push_back(expand(a, in));
+    if (play && pr) {
+        // MasterSword 0.3.0+ (data\image.bin) finds its own image/romfs/profile beside MasterSword.exe without legacy CLI flags.
+        bool ms_organized = !strcmp(p.id, "mastersword") && exists(in.dir + "\\data\\image.bin");
+        if (!ms_organized)
+            for (const char *a : pr->args) argv.push_back(expand(a, in));
+    }
     std::vector<std::string> steam_env_kv;
     if (play) {
         auto it = cfg().launch_args.find(p.id);
@@ -811,6 +854,208 @@ void launch_on_shutdown() {
         g_overlay_paused = false;
     }
 }
+#else  // Linux / POSIX game process lifecycle
+
+bool launch(SDL_Window *w, int port_i, const Install &in, bool own_launcher) {
+    if (g_pid > 0) { sound_play(SFX_ERROR); toast("A game is already running"); return false; }
+    if (demo_mode()) { sound_play(SFX_ERROR); toast("Demo mode: games don't start"); return false; }
+    const Port &p = ports()[port_i];
+    const Profile *pr = profile_of(p);
+    bool play = !own_launcher && can_play(p, in);
+    std::string exe = port_executable_path(p, in.dir, !play);
+    if (exe.empty()) exe = port_executable_path(p, in.dir, false);
+    if (exe.empty()) {
+        sound_play(SFX_ERROR);
+        toast(std::string("Could not find executable for ") + p.title, 4);
+        return false;
+    }
+    std::string cwd = in.dir;
+    std::vector<std::string> argv{exe};
+    auto ends_ci = [](const std::string &s, const char *suf) {
+        size_t sl = SDL_strlen(suf);
+        return s.size() >= sl && SDL_strcasecmp(s.c_str() + s.size() - sl, suf) == 0;
+    };
+    if (ends_ci(exe, ".desktop")) {
+        ShortcutInfo sc;
+        if (!resolve_shortcut(exe, sc) || sc.target.empty()) {
+            sound_play(SFX_ERROR);
+            toast("Could not resolve shortcut target for " + std::string(p.title), 4);
+            return false;
+        }
+        exe = sc.target;
+        if (!sc.working_dir.empty() && exists(sc.working_dir)) cwd = sc.working_dir;
+        argv = {exe};
+        if (!sc.args.empty())
+            for (auto &a : split_args(sc.args)) argv.push_back(std::move(a));
+    }
+    bool is_appimage = ends_ci(exe, ".appimage");
+    if (is_appimage) chmod(exe.c_str(), 0755);
+    if (play && pr && !is_appimage) {
+        bool ms_organized = !strcmp(p.id, "mastersword") && exists(in.dir + "/data/image.bin");
+        if (!ms_organized)
+            for (const char *a : pr->args) argv.push_back(pnorm(expand(a, in)));
+    }
+    std::vector<std::string> steam_env_kv;
+    if (play) {
+        auto it = cfg().launch_args.find(p.id);
+        if (it != cfg().launch_args.end() && !it->second.empty()) {
+            auto toks = split_args(it->second);
+            size_t cmd_pos = toks.size();
+            for (size_t i = 0; i < toks.size(); ++i)
+                if (SDL_strcasecmp(toks[i].c_str(), "%command%") == 0) { cmd_pos = i; break; }
+            if (cmd_pos < toks.size()) {
+                for (size_t i = 0; i < cmd_pos; ++i)
+                    if (toks[i].find('=') != std::string::npos) steam_env_kv.push_back(toks[i]);
+                for (size_t i = cmd_pos + 1; i < toks.size(); ++i) argv.push_back(toks[i]);
+            } else {
+                for (auto &extra : toks) argv.push_back(std::move(extra));
+            }
+        }
+    }
+    SDL_Environment *env = SDL_CreateEnvironment(true);
+    if (play && pr) {
+        for (const char *d : pr->make_dirs) SDL_CreateDirectory((in.dir + "/" + d).c_str());
+        for (const char *e : pr->env) {
+            bool force = e[0] == '!';
+            std::string kv = expand(force ? e + 1 : e, in);
+            size_t eq = kv.find('=');
+            if (eq == std::string::npos || kv.substr(eq + 1) == "Other") continue;
+            SDL_SetEnvironmentVariable(env, kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), force);
+        }
+        if (pr->profile_env && !cfg().profile.empty())
+            SDL_SetEnvironmentVariable(env, pr->profile_env, cfg().profile.c_str(), false);
+    } else if (play && !pr && !p.custom && p.launcher) {
+        SDL_SetEnvironmentVariable(env, "NS2_SHOW_LAUNCHER", "0", true);
+    }
+    if (play) {
+        auto it = cfg().launch_env.find(p.id);
+        if (it != cfg().launch_env.end() && !it->second.empty()) apply_custom_env(env, it->second);
+        for (const std::string &kv : steam_env_kv) apply_custom_env(env, kv);
+    }
+    std::vector<std::string> env_strs;
+    if (char **vars = SDL_GetEnvironmentVariables(env)) {
+        for (int i = 0; vars[i]; ++i) env_strs.push_back(vars[i]);
+        SDL_free(vars);
+    }
+    SDL_DestroyEnvironment(env);
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        sound_play(SFX_ERROR);
+        toast(std::string("Could not start ") + p.title, 4);
+        return false;
+    }
+    if (pid == 0) {
+        setsid();
+        if (!cwd.empty()) (void)chdir(cwd.c_str());
+        for (const auto &kv : env_strs) {
+            size_t eq = kv.find('=');
+            if (eq != std::string::npos && eq > 0)
+                setenv(kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), 1);
+        }
+        std::vector<char *> cargv;
+        for (auto &a : argv) cargv.push_back(a.data());
+        cargv.push_back(nullptr);
+        execvp(cargv[0], cargv.data());
+        _exit(127);
+    }
+    g_pid = pid;
+    g_port = port_i;
+    g_in = in;
+    g_started = SDL_GetTicks();
+    g_suspended = false;
+    g_overlay_paused = false;
+    g_tree_frozen = false;
+    g_overlay_pause_at = 0;
+    g_suspend_at = 0;
+    g_suspended_ms = 0;
+    g_last.erase(port_i);
+    hud_reset();
+    g_starting = false;
+    sound_play(SFX_LAUNCH);
+    sound_set_paused(true);
+    if (w) SDL_MinimizeWindow(w);
+    discord_rpc_set_activity(std::string("Playing ") + p.title, p.custom ? "via SteelTemple Sanctum" : (std::string("SteelTemple ") + p.name));
+    sanctum_log("launch: %s pid=%ld exe=%s", p.id, (long)g_pid, exe.c_str());
+    return true;
+}
+
+bool launch_starting() { return g_pid > 0 && g_starting; }
+std::string launch_starting_title() { return g_port >= 0 ? ports()[g_port].title : ""; }
+bool game_running() { return g_pid > 0; }
+bool game_suspended() { return g_pid > 0 && g_suspended; }
+bool game_frozen() { return g_pid > 0 && g_tree_frozen; }
+int running_port() { return g_pid > 0 ? g_port : -1; }
+double running_seconds() {
+    if (g_pid <= 0) return 0;
+    Uint64 now = SDL_GetTicks();
+    Uint64 paused = g_suspended_ms + (g_suspended && now > g_suspend_at ? (now - g_suspend_at) : 0);
+    Uint64 active = now > g_started + paused ? (now - g_started - paused) : 0;
+    return active / 1000.0;
+}
+void close_game(bool force) {
+    if (g_pid <= 0) return;
+    if (g_tree_frozen) { kill(-g_pid, SIGCONT); g_tree_frozen = false; g_suspended = false; g_overlay_paused = false; }
+    kill(-g_pid, force ? SIGKILL : SIGTERM);
+}
+bool sanctum_parked_behind_game(SDL_Window *w) {
+    if (g_pid <= 0 || g_suspended || !w) return false;
+    return (SDL_GetWindowFlags(w) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0;
+}
+void launch_wake_sanctum(SDL_Window *w) {
+    sound_set_paused(false);
+    if (w) { SDL_ShowWindow(w); SDL_RestoreWindow(w); SDL_RaiseWindow(w); }
+}
+void launch_wake_hwnd(void *, bool) {}
+void *launch_game_hwnd() { return nullptr; }
+void *launch_game_proc() { return nullptr; }
+unsigned long launch_game_pid() { return g_pid > 0 ? (unsigned long)g_pid : 0; }
+std::string launch_game_log_path() {
+    if (g_pid <= 0 || g_port < 0 || g_port >= (int)ports().size()) return {};
+    std::string rel = port_log_rel(ports()[g_port]);
+    return rel.empty() ? std::string() : (g_in.dir + "/" + rel);
+}
+void launch_overlay_pause(bool pause) {
+    if (g_pid <= 0) return;
+    if (pause && !g_tree_frozen) { kill(-g_pid, SIGSTOP); g_tree_frozen = true; g_overlay_paused = true; }
+    else if (!pause && g_overlay_paused && !g_suspended && g_tree_frozen) {
+        kill(-g_pid, SIGCONT); g_tree_frozen = false; g_overlay_paused = false;
+    }
+}
+bool suspend_game(SDL_Window *w) {
+    if (g_pid <= 0) return false;
+    if (!g_tree_frozen) { kill(-g_pid, SIGSTOP); g_tree_frozen = true; }
+    g_suspended = true;
+    g_overlay_paused = false;
+    g_suspend_at = SDL_GetTicks();
+    launch_wake_sanctum(w);
+    return true;
+}
+bool resume_game(SDL_Window *w) {
+    if (g_pid <= 0) return false;
+    if (g_tree_frozen) {
+        kill(-g_pid, SIGCONT);
+        g_tree_frozen = false;
+        if (g_suspended) {
+            Uint64 now = SDL_GetTicks();
+            if (now > g_suspend_at) g_suspended_ms += now - g_suspend_at;
+        }
+        g_suspended = false;
+        g_overlay_paused = false;
+    }
+    sound_set_paused(true);
+    if (w) SDL_MinimizeWindow(w);
+    return true;
+}
+void launch_on_shutdown() {
+    if (g_pid > 0 && g_tree_frozen) {
+        kill(-g_pid, SIGCONT);
+        g_tree_frozen = false;
+        g_suspended = false;
+        g_overlay_paused = false;
+    }
+}
+#endif
 
 // ---- play time (per profile: "p<idx>:<port_id>=<seconds>|<last_played>|<sessions>")
 struct PlayStat {
@@ -920,6 +1165,7 @@ std::string played_text(int port) {
 
 // ---- judging a run & last-session performance telemetry
 static std::string tail(const std::string &path, size_t bytes) {
+#ifdef _WIN32
     int wn = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
     if (wn <= 0) return {};
     std::wstring w(wn - 1, L'\0');
@@ -942,6 +1188,22 @@ static std::string tail(const std::string &path, size_t bytes) {
     }
     CloseHandle(h);
     return out;
+#else
+    FILE *f = fopen(path.c_str(), "rb");
+    if (!f) return {};
+    fseeko(f, 0, SEEK_END);
+    off_t sz = ftello(f);
+    std::string out;
+    if (sz > 0) {
+        off_t take = sz > (off_t)bytes ? (off_t)bytes : sz;
+        fseeko(f, sz - take, SEEK_SET);
+        out.resize((size_t)take);
+        size_t got = fread(out.data(), 1, (size_t)take, f);
+        out.resize(got);
+    }
+    fclose(f);
+    return out;
+#endif
 }
 
 struct PerfCache {
@@ -1017,7 +1279,7 @@ std::vector<PerfPoint> port_perf_history(const char *port_id) {
 PerfSummary port_last_perf(const Port &p, const Install &in) {
     std::string rel = port_log_rel(p);
     if (rel.empty()) return {};
-    std::string path = in.dir + "\\" + rel;
+    std::string path = in.dir + SANCTUM_SEP + rel;
     SDL_PathInfo pi{};
     if (!SDL_GetPathInfo(path.c_str(), &pi) || pi.type != SDL_PATHTYPE_FILE || pi.size == 0) return {};
     auto it = g_perf_cache.find(path);
@@ -1078,7 +1340,11 @@ static std::atomic<bool> g_warming{false};
 static std::atomic<bool> g_warm_cancel{false};
 static std::mutex g_warm_lock;
 static WarmState g_warm_state;
+#ifdef _WIN32
 static HANDLE g_warm_job = nullptr;
+#else
+static pid_t g_warm_pid = 0;
+#endif
 static std::string g_warm_toast;
 static bool g_warm_ok = false;
 
@@ -1139,6 +1405,7 @@ static void warm_parse_line(const std::string &line, std::string &summary_out) {
 
 static int warm_worker(void *vp) {
     auto *j = (WarmJob *)vp;
+#ifdef _WIN32
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE rpipe = nullptr, wpipe = nullptr, nul_in = nullptr;
     if (!CreatePipe(&rpipe, &wpipe, &sa, 0)) {
@@ -1232,6 +1499,70 @@ static int warm_worker(void *vp) {
     g_warm_cancel.store(false);
     delete j;
     return 0;
+#else
+    int fds[2];
+    if (pipe(fds) != 0) {
+        std::lock_guard<std::mutex> l(g_warm_lock);
+        g_warm_state = {};
+        g_warm_ok = false;
+        g_warm_toast = j->name + ": could not start shader pre-warm";
+        g_warming.store(false);
+        delete j;
+        return 0;
+    }
+    pid_t pid = fork();
+    if (pid == 0) {
+        setsid();
+        close(fds[0]);
+        dup2(fds[1], 1);
+        dup2(fds[1], 2);
+        close(fds[1]);
+        (void)chdir(j->dir.c_str());
+        char *argv[] = {j->exe.data(), const_cast<char *>("--prepare-shaders"), nullptr};
+        execv(j->exe.c_str(), argv);
+        _exit(127);
+    }
+    close(fds[1]);
+    int code = 1;
+    std::string summary;
+    if (pid > 0) {
+        { std::lock_guard<std::mutex> l(g_warm_lock); g_warm_pid = pid; }
+        std::string pending;
+        char buf[1024];
+        ssize_t got = 0;
+        while ((got = read(fds[0], buf, sizeof buf)) > 0) {
+            pending.append(buf, (size_t)got);
+            size_t nl;
+            while ((nl = pending.find('\n')) != std::string::npos) {
+                warm_parse_line(pending.substr(0, nl), summary);
+                pending.erase(0, nl + 1);
+            }
+        }
+        if (!pending.empty()) warm_parse_line(pending, summary);
+        int st = 0;
+        waitpid(pid, &st, 0);
+        if (WIFEXITED(st)) code = WEXITSTATUS(st);
+        { std::lock_guard<std::mutex> l(g_warm_lock); g_warm_pid = 0; }
+    }
+    close(fds[0]);
+    bool cancelled = g_warm_cancel.load();
+    {
+        std::lock_guard<std::mutex> l(g_warm_lock);
+        g_warm_state = {};
+        if (cancelled) { g_warm_ok = false; g_warm_toast = j->name + ": shader pre-warm cancelled"; }
+        else if (pid > 0 && code == 0) {
+            g_warm_ok = true;
+            g_warm_toast = summary.empty() ? (j->name + ": shaders pre-warmed cleanly") : (j->name + ": " + summary);
+        } else {
+            g_warm_ok = false;
+            g_warm_toast = j->name + ": shader pre-warm failed (code " + std::to_string(code) + ")";
+        }
+    }
+    g_warming.store(false);
+    g_warm_cancel.store(false);
+    delete j;
+    return 0;
+#endif
 }
 
 bool shaders_warming() { return g_warming.load(); }
@@ -1244,6 +1575,7 @@ WarmState shader_warm_state() {
 void cancel_prepare_shaders() {
     if (!g_warming.load()) return;
     g_warm_cancel.store(true);
+#ifdef _WIN32
     HANDLE job = nullptr;
     {
         std::lock_guard<std::mutex> l(g_warm_lock);
@@ -1255,6 +1587,15 @@ void cancel_prepare_shaders() {
         TerminateJobObject(job, 1);
         CloseHandle(job);
     }
+#else
+    pid_t pid = 0;
+    {
+        std::lock_guard<std::mutex> l(g_warm_lock);
+        pid = g_warm_pid;
+        g_warm_state.label = "Cancelling...";
+    }
+    if (pid > 0) kill(-pid, SIGKILL);
+#endif
 }
 
 bool launch_prepare_shaders(int port_i, const Install &in) {
@@ -1262,8 +1603,8 @@ bool launch_prepare_shaders(int port_i, const Install &in) {
     if (game_running()) { sound_play(SFX_ERROR); toast("Close the game first"); return false; }
     if (g_warming.exchange(true)) { sound_play(SFX_ERROR); toast("Shader pre-warm is already running"); return false; }
     const Port &p = ports()[port_i];
-    std::string exe = in.dir + "\\" + p.exe;
-    if (!exists(exe)) { g_warming.store(false); sound_play(SFX_ERROR); toast("Game executable not found"); return false; }
+    std::string exe = port_executable_path(p, in.dir, false);
+    if (exe.empty() || !exists(exe)) { g_warming.store(false); sound_play(SFX_ERROR); toast("Game executable not found"); return false; }
     g_warm_cancel.store(false);
     {
         std::lock_guard<std::mutex> l(g_warm_lock);
@@ -1286,6 +1627,10 @@ bool launch_prepare_shaders(int port_i, const Install &in) {
 
 // THWOMP's checker: one line, "clean" / "known <issue>" / "fixed <issue> <tag>" / "crash" / nothing
 static bool port_checker(const Install &in, LastRun &r) {
+#ifndef _WIN32
+    (void)in; (void)r;
+    return false;
+#else
     std::string py = in.dir + "\\setup\\python\\python.exe", script = in.dir + "\\setup\\src\\tools\\prepare\\lastrun.py";
     if (!exists(py) || !exists(script)) return false;
     std::string ver = in.version.empty() ? "0" : in.version;
@@ -1332,6 +1677,7 @@ static bool port_checker(const Install &in, LastRun &r) {
         if (sp != std::string::npos) r.fixed_in = rest.substr(sp + 1);
     } else return false;
     return true;
+#endif
 }
 
 // any port: the exit code, and the last error the log names
@@ -1399,6 +1745,7 @@ void launch_poll(SDL_Window *w) {
         }
         g_judged.clear();
     }
+#ifdef _WIN32
     if (!g_proc) {
         // Post-exit focus guard: DWM/Explorer/RE Engine can briefly steal foreground or leave Sanctum hidden/iconic
         // ~150-800ms after a DX12/elevated game exits. Re-assert for up to 2.5s until Sanctum visibly holds foreground.
@@ -1471,6 +1818,16 @@ void launch_poll(SDL_Window *w) {
     CloseHandle(g_proc);
     g_proc = nullptr;
     g_pid = 0;
+#else
+    if (g_pid <= 0) return;
+    int st = 0;
+    pid_t wr = waitpid(g_pid, &st, WNOHANG);
+    if (wr == 0) return;
+    int code = WIFEXITED(st) ? WEXITSTATUS(st) : (WIFSIGNALED(st) ? (128 + WTERMSIG(st)) : 1);
+    sanctum_log("launch: exited pid=%ld code=%d after %.2fs", (long)g_pid, code, running_seconds());
+    int secs = (int)running_seconds();
+    g_pid = 0;
+#endif
     g_suspended = false;
     g_overlay_paused = false;
     g_tree_frozen = false;
@@ -1486,16 +1843,21 @@ void launch_poll(SDL_Window *w) {
     // back in front: visibly restored, borderless fullscreen re-applied, and given foreground
     sound_set_paused(false);
     discord_rpc_set_activity("Browsing library", "SteelTemple Sanctum");
+#ifdef _WIN32
     restore_sanctum_window(w, !was_starting);
     g_reclaim_until = SDL_GetTicks() + 2500;
     g_reclaim_next = SDL_GetTicks() + 200;
+#else
+    (void)was_starting;
+    launch_wake_sanctum(w);
+#endif
     // back on the game's page, its last run being judged
     overlay_on_game_exit();
     game_show_overview(g_port);
     std::string lrel = port_log_rel(ports()[g_port]);
     auto *j = new JudgeJob{g_port, code, g_in, {}};
     j->r.seconds = secs;
-    if (!lrel.empty()) j->r.log = g_in.dir + "\\" + lrel;
+    if (!lrel.empty()) j->r.log = g_in.dir + SANCTUM_SEP + lrel;
     if (!exists(j->r.log)) j->r.log.clear();
     SDL_Thread *t = SDL_CreateThread(judge_worker, "lastrun", j);
     if (t) SDL_DetachThread(t);

@@ -1,4 +1,5 @@
 #include "avatars.h"
+#include "app.h"
 
 #include "app.h"
 #include "config.h"
@@ -25,7 +26,7 @@ static const std::vector<AvatarColour> kColours = {
 void avatars_init(SDL_Renderer *r) {
     std::string base = SDL_GetBasePath();
     size_t n = 0;
-    if (char *txt = (char *)SDL_LoadFile((base + "assets\\avatars.txt").c_str(), &n)) {
+    if (char *txt = (char *)SDL_LoadFile((base + "assets" SANCTUM_SEP "avatars.txt").c_str(), &n)) {
         std::string all(txt, n);
         SDL_free(txt);
         size_t at = 0;
@@ -44,7 +45,7 @@ void avatars_init(SDL_Renderer *r) {
         }
     }
     int w, h, ch;
-    if (unsigned char *px = stbi_load((base + "assets\\avatars.png").c_str(), &w, &h, &ch, 4)) {
+    if (unsigned char *px = stbi_load((base + "assets" SANCTUM_SEP "avatars.png").c_str(), &w, &h, &ch, 4)) {
         g_tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h);
         if (g_tex) {
             SDL_UpdateTexture(g_tex, nullptr, px, w * 4);

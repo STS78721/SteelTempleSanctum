@@ -2,7 +2,7 @@
  "port": "mkw-thwomp",
  "ini": "mkw.ini",
  "prefix": "MKW_",
- "read_from": "57a5766 (2026-11-19, docs(release): MKW-THWOMP 0.2.2c changelog and README badge)",
+ "read_from": "be56caf (2026-12-13, Document vk_framewarp and framewarp.comp in module READMEs)",
  "pages": [
   {
    "title": "Screen",
@@ -240,7 +240,7 @@
       "High",
       "Very high"
      ],
-     "desc": "How far objects keep their detailed models before switching to simpler ones. Console is the Switch 2's. Impact on frame rate: low.",
+     "desc": "How far objects keep their detailed models before switching to simpler ones. Console (2x) is the Switch 2's. Note: Very high (4x) is very taxing, even for high-end systems.",
      "key": "DETAIL_DISTANCE",
      "ini": "detail_distance",
      "section": "graphics",
@@ -676,6 +676,26 @@
      "values": [
       "0",
       "1"
+     ]
+    },
+    {
+     "label": "Controller backend",
+     "type": "choice",
+     "names": [
+      "Automatic",
+      "XInput only",
+      "All backends"
+     ],
+     "desc": "Which Windows controller backends SDL uses. Automatic uses XInput-only in remote or multi-session streaming (such as Duo) and keeps all backends locally. XInput only isolates controllers per session. Applies at the next start.",
+     "key": "PAD_BACKEND",
+     "ini": "pad_backend",
+     "section": "input",
+     "default": "auto",
+     "live": false,
+     "values": [
+      "auto",
+      "xinput",
+      "all"
      ]
     },
     {

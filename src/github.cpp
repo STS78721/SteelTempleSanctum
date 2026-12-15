@@ -1,4 +1,5 @@
 #include "github.h"
+#include "app.h"
 
 #include <SDL3/SDL.h>
 
@@ -18,14 +19,27 @@ namespace sanctum {
 static const char *kCatalogUrl = "https://raw.githubusercontent.com/STS78721/SteelTempleSanctum/main/catalog.json";
 
 std::string local_dir() {
+#ifdef _WIN32
     const char *l = getenv("LOCALAPPDATA");
     std::string d = std::string(l ? l : ".") + "\\SteelTemple\\Sanctum\\";
     SDL_CreateDirectory(d.c_str());
     return d;
+#else
+    const char *xdg = getenv("XDG_DATA_HOME");
+    const char *home = getenv("HOME");
+    std::string base = (xdg && *xdg) ? std::string(xdg) : (std::string(home ? home : ".") + "/.local/share");
+    std::string d1 = base + "/SteelTemple";
+    std::string d = d1 + "/Sanctum/";
+    SDL_CreateDirectory(base.c_str());
+    SDL_CreateDirectory(d1.c_str());
+    SDL_CreateDirectory(d.c_str());
+    return d;
+#endif
 }
 
 struct FetchPort {
     std::string id, repo, settings_url;
+    bool stale = false;
 };
 
 static std::mutex g_lock;
@@ -39,12 +53,20 @@ static AssetKind kind_of(const std::string &name) {
     std::string n;
     for (char c : name) n += (char)SDL_tolower((unsigned char)c);
     auto has = [&](const char *s) { return n.find(s) != std::string::npos; };
+#ifdef _WIN32
     bool zip = n.size() > 4 && n.compare(n.size() - 4, 4, ".zip") == 0;
     bool exe = n.size() > 4 && n.compare(n.size() - 4, 4, ".exe") == 0;
     if (zip && (has("portable") || has("standalone"))) return ASSET_PORTABLE;
     if (zip && has("update")) return ASSET_UPDATE;
     if ((exe || zip) && (has("setup") || has("installer"))) return ASSET_WIZARD;   // WonderBloom zips its setup
     return ASSET_OTHER;
+#else
+    bool appimg = n.size() > 9 && n.compare(n.size() - 9, 9, ".appimage") == 0;
+    if (appimg) return ASSET_PORTABLE;
+    bool targz = n.size() > 7 && n.compare(n.size() - 7, 7, ".tar.gz") == 0;
+    if (targz && has("linux")) return ASSET_PORTABLE;
+    return ASSET_OTHER;
+#endif
 }
 
 static bool parse(const std::string &body, std::vector<Release> &out) {
@@ -82,8 +104,8 @@ static std::string load(const std::string &path) {
 
 static int worker(void *arg) {
     auto *fp = (std::vector<FetchPort> *)arg;
-    std::string dir = local_dir() + "releases\\";
-    std::string sdir = local_dir() + "settings\\";
+    std::string dir = local_dir() + "releases" SANCTUM_SEP;
+    std::string sdir = local_dir() + "settings" SANCTUM_SEP;
     SDL_CreateDirectory(dir.c_str());
     SDL_CreateDirectory(sdir.c_str());
     std::string status;
@@ -91,16 +113,13 @@ static int worker(void *arg) {
     // every 15 minutes (the + button asks at once)
     long long last = atoll(load(dir + "last-check").c_str()), now = (long long)time(nullptr);
     bool forced = g_force.exchange(false);
-    // a port new to this Sanctum (none of its releases saved yet) is asked for at once, whatever the wait
+    // a port new to this Sanctum (or whose catalog known_tag is newer than its cached releases) is asked for at once
     bool recent = !forced && now - last < 15 * 60;
     if (recent) {
         bool fresh_port = !SDL_GetPathInfo((local_dir() + "catalog.json").c_str(), nullptr);
-        for (const auto &p : *fp) fresh_port |= !SDL_GetPathInfo((dir + p.id + ".json").c_str(), nullptr);
+        for (const auto &p : *fp)
+            fresh_port |= p.stale || !SDL_GetPathInfo((dir + p.id + ".json").c_str(), nullptr);
         if (!fresh_port) { delete fp; g_busy = false; return 0; }
-    }
-    if (!recent) {
-        std::string stamp = std::to_string(now);
-        SDL_SaveFile((dir + "last-check").c_str(), stamp.data(), stamp.size());
     }
     // 1. Dynamic remote port catalog (raw.githubusercontent.com does not consume the GitHub API rate limit)
     if (!recent || !SDL_GetPathInfo((local_dir() + "catalog.json").c_str(), nullptr)) {
@@ -117,7 +136,7 @@ static int worker(void *arg) {
     for (const auto &p : *fp) {
         if (p.repo.empty()) continue;
         if (!p.settings_url.empty()) {
-            std::string local_set = std::string(SDL_GetBasePath()) + "assets\\settings\\" + p.id + ".json";
+            std::string local_set = std::string(SDL_GetBasePath()) + "assets" SANCTUM_SEP "settings" SANCTUM_SEP + p.id + ".json";
             std::string cache_set = sdir + p.id + ".json";
             if (!SDL_GetPathInfo(local_set.c_str(), nullptr) && (!SDL_GetPathInfo(cache_set.c_str(), nullptr) || forced)) {
                 HttpResult sr = http_get(p.settings_url, load(sdir + p.id + ".etag"));
@@ -128,7 +147,7 @@ static int worker(void *arg) {
             }
         }
         std::string base = dir + p.id;
-        if (recent && SDL_GetPathInfo((base + ".json").c_str(), nullptr)) continue;   // only the new ones
+        if (recent && !p.stale && SDL_GetPathInfo((base + ".json").c_str(), nullptr)) continue;   // only new/stale ones
         HttpResult r = http_get(std::string("https://api.github.com/repos/") + p.repo + "/releases?per_page=12",
                                 load(base + ".etag"));
         if (r.status == 304) continue;
@@ -139,6 +158,10 @@ static int worker(void *arg) {
         if (!r.etag.empty()) SDL_SaveFile((base + ".etag").c_str(), r.etag.data(), r.etag.size());
         std::lock_guard<std::mutex> l(g_lock);
         g_ready.push_back({p.id, std::move(rs)});
+    }
+    if (!recent && status.empty()) {
+        std::string stamp = std::to_string((long long)time(nullptr));
+        SDL_SaveFile((dir + "last-check").c_str(), stamp.data(), stamp.size());
     }
     delete fp;
     {
@@ -151,7 +174,7 @@ static int worker(void *arg) {
 
 // the saved lists, on the UI thread before the first frame: a port's page never waits for GitHub, even offline
 void github_load_saved() {
-    std::string dir = local_dir() + "releases\\";
+    std::string dir = local_dir() + "releases" SANCTUM_SEP;
     auto &ps = ports();
     for (auto &p : ps) {
         if (p.custom) continue;
@@ -172,8 +195,11 @@ void github_refresh(bool force) {
     const auto &ps = ports();
     int bn = builtin_port_count();
     for (int i = 0; i < bn && i < (int)ps.size(); ++i)
-        if (!ps[i].custom && ps[i].repo && ps[i].repo[0])
-            fp->push_back({ps[i].id, ps[i].repo, ps[i].settings_url});
+        if (!ps[i].custom && ps[i].repo && ps[i].repo[0]) {
+            bool stale = ps[i].known_tag && *ps[i].known_tag &&
+                         (ps[i].releases.empty() || version_is_newer(ps[i].known_tag, ps[i].releases[0].tag));
+            fp->push_back({ps[i].id, ps[i].repo, ps[i].settings_url, stale});
+        }
     SDL_Thread *t = SDL_CreateThread(worker, "github", fp);
     if (t) SDL_DetachThread(t);
     else { delete fp; g_busy = false; }

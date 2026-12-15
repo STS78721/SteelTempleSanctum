@@ -2,7 +2,7 @@
  "port": "slowseparation",
  "ini": "ff.ini",
  "prefix": "NS2_",
- "read_from": "8ef02a1 (2026-11-19, Release FF-SlowSeparation Alpha 0.1.1: locked 4K 60 FPS, pause fix, PS)",
+ "read_from": "d28f6ad (2026-12-14, FF-SlowSeparation 0.3.0: Tier 1 Hybrid FG across all vendors, OLED VRR)",
  "pages": [
   {
    "title": "Display",
@@ -52,7 +52,7 @@
      "key": "VK_PRESENT",
      "ini": "vk_present",
      "section": "display",
-     "default": "mailbox",
+     "default": "fifo",
      "live": true,
      "values": [
       "mailbox",
@@ -194,6 +194,32 @@
      "live": false
     },
     {
+     "label": "Fit picture to window",
+     "type": "choice",
+     "values": [
+      "fit",
+      "auto",
+      "16:9",
+      "21:9",
+      "16:10",
+      "stretch"
+     ],
+     "names": [
+      "16:9 (Fit)",
+      "Auto (Display)",
+      "16:9",
+      "21:9 Ultrawide",
+      "16:10",
+      "Stretch"
+     ],
+     "desc": "When the window's shape differs from the game resolution's (a 16:9 picture on a 21:9 screen): keep the picture's shape with black bars, or stretch it over the window. This does not expand the camera's view.",
+     "key": "ASPECT",
+     "ini": "aspect",
+     "section": "display",
+     "default": "fit",
+     "live": true
+    },
+    {
      "label": "Anisotropic filtering",
      "type": "choice",
      "values": [
@@ -218,31 +244,77 @@
      "live": false
     },
     {
-     "label": "Scaling to the window",
+     "label": "Upscaler quality preset",
      "type": "choice",
      "values": [
-      "fsr",
-      "bilinear",
-      "off"
+      "native",
+      "ultra_quality",
+      "quality",
+      "balanced",
+      "performance",
+      "ultra_performance"
      ],
      "names": [
-      "AMD FSR 1.0",
-      "Bilinear",
-      "Off"
+      "Native AA / DLAA (100%)",
+      "Ultra Quality (77%)",
+      "Quality (67%)",
+      "Balanced (58%)",
+      "Performance (50%)",
+      "Ultra Performance (33%)"
      ],
-     "desc": "How the picture is scaled when the window is larger than the game resolution. FSR keeps edges and detail sharper than bilinear.",
-     "key": "UPSCALER",
-     "ini": "upscaler",
+     "desc": "Internal 3D render scale for DLSS, FSR 4, FSR 3.1, and XeSS: Native AA / DLAA (100%), Ultra Quality (77%), Quality (67%), Balanced (58%), Performance (50%), Ultra Performance (33%). Restart.",
+     "key": "UPSCALER_PRESET",
+     "ini": "upscaler_preset",
      "section": "display",
-     "default": "smrs",
+     "default": "quality",
+     "live": false
+    },
+    {
+     "label": "DLSS AI model",
+     "type": "choice",
+     "values": [
+      "auto",
+      "transformer2",
+      "transformer",
+      "cnn"
+     ],
+     "names": [
+      "Auto",
+      "Transformer 2 (DLSS 4.5 M/L)",
+      "Transformer (DLSS 4 K)",
+      "CNN (Preset F)"
+     ],
+     "desc": "NVIDIA Streamline DLSS neural model: Transformer 2 (DLSS 4.5 Preset M/L), Transformer (DLSS 4 Preset K), CNN (Preset F), or Auto.",
+     "key": "DLSS_MODEL",
+     "ini": "dlss_model",
+     "section": "display",
+     "default": "transformer2",
      "live": true
     },
     {
-     "label": "FSR sharpness",
+     "label": "FSR 4 neural model",
+     "type": "choice",
+     "values": [
+      "auto",
+      "lite"
+     ],
+     "names": [
+      "Auto (GPU Optimal)",
+      "INT8 Lite (Handheld / Fast)"
+     ],
+     "desc": "AMD FSR 4.1.2 model selection: Auto (FP8 on RDNA 4, INT8 on RDNA 3/2, INT8 Lite on Steam Deck / non-AMD GPUs) or force INT8 Lite for faster handheld/iGPU inference. Restart.",
+     "key": "FSR4_MODEL",
+     "ini": "fsr4_model",
+     "section": "display",
+     "default": "auto",
+     "live": false
+    },
+    {
+     "label": "Upscaler sharpness",
      "type": "slider",
      "lo": 0.0,
      "hi": 100.0,
-     "desc": "Sharpening after FSR scaling; 0 turns it off.",
+     "desc": "Adaptive RCAS sharpening strength for FSR 4, FSR 3.1, FSR 1.0, NVIDIA NIS, and MAKO Scaler; 0 turns it off.",
      "step": 5.0,
      "fmt": "%.0f %%",
      "key": "SHARPNESS",
@@ -252,25 +324,25 @@
      "live": true
     },
     {
-     "label": "Frame Generation",
+     "label": "Frame Gen multiplier",
      "type": "choice",
      "values": [
-      "off",
-      "msm_fg",
-      "fsr3_fg",
-      "xefg"
+      "2x",
+      "3x",
+      "4x",
+      "6x"
      ],
      "names": [
-      "Off",
-      "Nodix SMFG",
-      "AMD FSR 3 FG",
-      "Intel XeFG"
+      "2x (2x FPS)",
+      "3x (3x FPS)",
+      "4x (4x FPS)",
+      "6x (RTX 50 MFG)"
      ],
-     "desc": "Generates interpolated frames between rendered frames to multiply smoothness. Intel XeSS MFG, AMD FSR 3.1 FG, and Nodix MSM-FG provide GPU compute motion interpolation across hardware.",
-     "key": "FG_MODE",
-     "ini": "fg_mode",
+     "desc": "Presented frames per rendered frame (2x = 120 FPS, 3x = 180 FPS, 4x = 240 FPS, 6x on RTX 50). AMD FSR FG runs at 2x.",
+     "key": "FG_MULT",
+     "ini": "fg_mult",
      "section": "display",
-     "default": "msm_fg",
+     "default": "2x",
      "live": true
     },
     {
@@ -282,11 +354,11 @@
       "4x"
      ],
      "names": [
-      "2x",
-      "3x",
-      "4x"
+      "2x (2x FPS)",
+      "3x (3x FPS)",
+      "4x (4x FPS)"
      ],
-     "desc": "Number of presented frames per rendered frame. 2x and 3x are universally supported across all Super Motion modes, and 4x/6x are supported via compute on modern GPUs.",
+     "desc": "Presented frames per rendered frame (2x = 120 FPS, 3x = 180 FPS, 4x = 240 FPS, 6x on RTX 50). AMD FSR FG runs at 2x.",
      "key": "FG_MULT",
      "ini": "fg_mult",
      "section": "display",
@@ -294,25 +366,110 @@
      "live": true
     },
     {
-     "label": "Low-latency mode",
+     "label": "Optical flow sensitivity",
+     "type": "slider",
+     "lo": 10.0,
+     "hi": 100.0,
+     "desc": "Motion-vector interpolation blend sensitivity for GPU Optical-Flow Frame Generation.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "FG_FLOW",
+     "ini": "fg_flow",
+     "section": "display",
+     "default": "80",
+     "live": true
+    },
+    {
+     "label": "NVIDIA Reflex Low Latency",
+     "type": "choice",
+     "values": [
+      "off",
+      "on",
+      "boost"
+     ],
+     "names": [
+      "Off",
+      "On",
+      "On + Boost"
+     ],
+     "desc": "Synchronises CPU simulation and GPU submission via VK_NV_low_latency2 / Streamline Reflex to minimize input lag.",
+     "key": "REFLEX",
+     "ini": "reflex",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "AMD Anti-Lag 2",
+     "type": "choice",
+     "values": [
+      "off",
+      "on"
+     ],
+     "names": [
+      "Off",
+      "On"
+     ],
+     "desc": "Synchronises CPU frame pacing with GPU execution via VK_AMD_anti_lag to minimize click-to-photon latency on AMD Radeon GPUs & Steam Deck.",
+     "key": "ANTILAG2",
+     "ini": "antilag2",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "Intel Xe Low Latency (XeLL)",
+     "type": "choice",
+     "values": [
+      "off",
+      "on"
+     ],
+     "names": [
+      "Off",
+      "On"
+     ],
+     "desc": "Intel Xe Low Latency frame pacing via DX12 interop (works on Intel Arc and cross-vendor GPUs). Dynamically synchronizes render dispatch and presentation to minimize click-to-photon latency.",
+     "key": "XELL",
+     "ini": "xell",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "Frame Warp (Reflex 2 — Experimental)",
+     "type": "toggle",
+     "desc": "Experimental pure-Vulkan late camera reprojection (~0.09 ms at 4K) that works on NVIDIA, AMD, Intel, and Steam Deck. Off by default; enable only for testing.",
+     "inverted": false,
+     "key": "FRAMEWARP",
+     "ini": "framewarp",
+     "section": "display",
+     "default": "0",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Frame Warp mode (Experimental)",
      "type": "choice",
      "values": [
       "auto",
-      "boost",
-      "on",
-      "off"
+      "rstick",
+      "steer",
+      "demo"
      ],
      "names": [
-      "Automatic",
-      "On + Boost",
-      "On",
-      "Off"
+      "Auto",
+      "Camera stick",
+      "Left stick",
+      "Demo sweep"
      ],
-     "desc": "Reduces render queue latency with NVIDIA Reflex, AMD Anti-Lag 2, or Intel XeLL.",
-     "key": "LOW_LATENCY",
-     "ini": "low_latency",
+     "desc": "Which late-latched input drives experimental Frame Warp: Auto (mouse/camera), Camera stick, Left stick, or Demo sweep.",
+     "key": "FRAMEWARP_MODE",
+     "ini": "framewarp_mode",
      "section": "display",
-     "default": "boost",
+     "default": "auto",
      "live": true
     }
    ]
@@ -470,10 +627,10 @@
      ],
      "names": [
       "Automatic",
-      "Import (recommended)",
+      "Import (iGPU / UMA)",
       "Mirror"
      ],
-     "desc": "How the GPU reads the game's memory. Import is fastest on discrete GPUs; Mirror copies modified ranges.",
+     "desc": "How the GPU reads the game's memory. Auto (Mirror on discrete GPUs, Import on integrated GPUs) is fastest.",
      "key": "MEMORY",
      "ini": "memory",
      "section": "performance",

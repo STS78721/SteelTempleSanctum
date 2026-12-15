@@ -2,29 +2,11 @@
  "port": "dkb-bananas",
  "ini": "dkb.ini",
  "prefix": "DKB_",
- "read_from": "49eee0d965 (2026-11-10, Add direct Mario Kart World build target)",
+ "read_from": "a41ba3e5de (2026-12-08, SteelTemple DKB 0.3.0: Pure-Rust pipeline, Bananza F1 menu & themes, c)",
  "pages": [
   {
-   "title": "Display",
+   "title": "Screen",
    "rows": [
-    {
-     "label": "Console mode",
-     "type": "choice",
-     "names": [
-      "Docked",
-      "Handheld"
-     ],
-     "desc": "Plays the game as on a docked Switch 2 (TV) or in handheld mode. The game picks its own resolution and detail for each mode.",
-     "key": "OPERATION_MODE",
-     "ini": "operation_mode",
-     "section": "language",
-     "default": "docked",
-     "live": false,
-     "values": [
-      "docked",
-      "handheld"
-     ]
-    },
     {
      "label": "Fullscreen",
      "type": "toggle",
@@ -38,6 +20,26 @@
      "values": [
       "0",
       "1"
+     ]
+    },
+    {
+     "label": "Presentation",
+     "type": "choice",
+     "names": [
+      "Mailbox",
+      "VSync",
+      "Immediate"
+     ],
+     "desc": "How finished frames reach the screen.",
+     "key": "VK_PRESENT",
+     "ini": "vk_present",
+     "section": "display",
+     "default": "mailbox",
+     "live": true,
+     "values": [
+      "mailbox",
+      "fifo",
+      "immediate"
      ]
     },
     {
@@ -58,6 +60,483 @@
       "off",
       "fps",
       "full"
+     ]
+    },
+    {
+     "label": "Scaling to the window",
+     "type": "choice",
+     "values": [
+      "smrs",
+      "fsr",
+      "dlss",
+      "bilinear",
+      "off"
+     ],
+     "names": [
+      "Nodix Super Motion SMRS",
+      "AMD FSR 1.0 (Native)",
+      "NVIDIA DLSS",
+      "Bilinear (Clean Scaler)",
+      "Off (Raw 1:1)"
+     ],
+     "desc": "How the picture is scaled when the window is larger than the game resolution. FSR keeps edges and detail sharper than bilinear.",
+     "key": "UPSCALER",
+     "ini": "upscaler",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "Upscaler quality preset",
+     "type": "choice",
+     "values": [
+      "1280x720",
+      "1600x900",
+      "1920x1080"
+     ],
+     "names": [
+      "Mailbox",
+      "VSync",
+      "Immediate"
+     ],
+     "desc": "Picks the 3D render scale for the upscaler (DLSS or AMD FSR): Quality 67 %, Balanced 58 %, Performance 50 %, Ultra Performance 33 %, Native 100 %.",
+     "key": "UPSCALER_PRESET",
+     "ini": "upscaler_preset",
+     "section": "display",
+     "default": "quality",
+     "live": true
+    },
+    {
+     "label": "Super Motion sharpness",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 100.0,
+     "desc": "Nodix SMRS spatial reconstruction and edge enhancement filter; 0 turns it off.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "SHARPNESS",
+     "ini": "sharpness",
+     "section": "display",
+     "default": "80",
+     "live": true
+    },
+    {
+     "label": "FSR sharpness",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 100.0,
+     "desc": "Sharpening after FSR scaling; 0 turns it off.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "SHARPNESS",
+     "ini": "sharpness",
+     "section": "display",
+     "default": "80",
+     "live": true
+    },
+    {
+     "label": "Game anti-aliasing (FXAA)",
+     "type": "toggle",
+     "desc": "The game's own FXAA edge smoothing. It blurs fine detail a little; with DLAA on it is not needed.",
+     "inverted": false,
+     "key": "FXAA",
+     "ini": "fxaa",
+     "section": "display",
+     "default": "1",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Frame Generation",
+     "type": "choice",
+     "values": [
+      "off",
+      "msm_fg",
+      "dlss_fg",
+      "fsr3_fg",
+      "xefg"
+     ],
+     "names": [
+      "Off",
+      "Nodix Super Motion (SMFG 1.3)",
+      "DLSS MFG (NVIDIA RTX)",
+      "AMD FSR 3.1 FG (Universal)",
+      "XeSS MFG (Intel Universal)"
+     ],
+     "desc": "Generates interpolated frames between rendered frames to multiply smoothness. NVIDIA DLSS MFG supports Presets A / B / C with hardware optical flow. Intel XeSS MFG and Nodix MSM-FG 1.1 provide GPU compute motion interpolation across all hardware.",
+     "key": "FG_MODE",
+     "ini": "fg_mode",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "Presentation",
+     "type": "choice",
+     "values": [
+      "fixed",
+      "adaptive"
+     ],
+     "names": [
+      "Fixed Multiplier",
+      "Adaptive Frame Pacing"
+     ],
+     "desc": "How finished frames reach the screen.",
+     "key": "FG_TYPE",
+     "ini": "fg_type",
+     "section": "display",
+     "default": "fixed",
+     "live": true
+    },
+    {
+     "label": "Frame Gen multiplier",
+     "type": "choice",
+     "values": [
+      "2x",
+      "3x",
+      "4x",
+      "6x"
+     ],
+     "names": [
+      "x2 (Double FPS)",
+      "x3 (Triple FPS)",
+      "x4 (Quadruple FPS)",
+      "x6 (6x Multiplier)"
+     ],
+     "desc": "Number of presented frames per rendered frame. 2x and 3x are universally supported across all Super Motion modes. 4x and 6x Multi-Frame Generation (MFG) are accelerated on NVIDIA GeForce RTX 50 Series (Blackwell) and supported via compute on modern GPUs.",
+     "key": "FG_MULT",
+     "ini": "fg_mult",
+     "section": "display",
+     "default": "2x",
+     "live": true
+    },
+    {
+     "label": "DLSS Frame Gen preset",
+     "type": "choice",
+     "values": [
+      "drivers_choice",
+      "preset_c",
+      "preset_b",
+      "preset_a"
+     ],
+     "names": [
+      "Driver's choice",
+      "Performance · Preset C",
+      "Quality · Preset B (Optical Flow)",
+      "Balanced · Preset A (Transformer)"
+     ],
+     "desc": "Selects the NVIDIA DLSS Frame Generation neural profile: Preset A (Transformer optical flow, sharpest HUD & motion stability), Preset B (Balanced optical flow for fast camera pans), or Preset C (Low motion blur / ultra-clean disocclusion).",
+     "key": "FG_PRESET",
+     "ini": "fg_preset",
+     "section": "display",
+     "default": "drivers_choice",
+     "live": true
+    },
+    {
+     "label": "LOD guard",
+     "type": "toggle",
+     "desc": "Prevents objects flashing in the wrong place or a flat far field for a frame, by waiting for the game to finish rewriting level-of-detail data before the GPU reads it.",
+     "inverted": false,
+     "key": "FG_STILL",
+     "ini": "fg_still",
+     "section": "display",
+     "default": "1",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Optical flow sensitivity",
+     "type": "slider",
+     "lo": 10.0,
+     "hi": 100.0,
+     "desc": "Motion vector interpolation smoothness for Super Motion & MFG.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "FG_FLOW",
+     "ini": "fg_flow",
+     "section": "display",
+     "default": "80",
+     "live": true
+    },
+    {
+     "label": "NVIDIA Reflex Low Latency",
+     "type": "choice",
+     "values": [
+      "off",
+      "on",
+      "boost"
+     ],
+     "names": [
+      "Off",
+      "On",
+      "On + Boost"
+     ],
+     "desc": "Synchronises CPU simulation and GPU submission via VK_NV_low_latency2 to eliminate the render queue and minimize input lag. Automatically guided to On + Boost when DLSS Frame Generation is enabled.",
+     "key": "REFLEX",
+     "ini": "reflex",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "AMD Anti-Lag 2",
+     "type": "choice",
+     "values": [
+      "off",
+      "on"
+     ],
+     "names": [
+      "Off",
+      "On"
+     ],
+     "desc": "Synchronises CPU frame pacing with GPU execution via VK_AMD_anti_lag to minimize click-to-photon latency on AMD Radeon GPUs.",
+     "key": "ANTILAG2",
+     "ini": "antilag2",
+     "section": "display",
+     "default": "on",
+     "live": true
+    },
+    {
+     "label": "Intel Xe Low Latency (XeLL)",
+     "type": "choice",
+     "values": [
+      "off",
+      "on",
+      "boost"
+     ],
+     "names": [
+      "Off",
+      "On",
+      "On + Boost"
+     ],
+     "desc": "Intel Xe Low Latency frame pacing for Intel Arc and Iris Xe graphics. Dynamically synchronizes render dispatch and presentation to reduce click-to-photon latency.",
+     "key": "XELL",
+     "ini": "xell",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "NVIDIA Reflex Low Latency",
+     "type": "choice",
+     "values": [
+      "off",
+      "on",
+      "boost"
+     ],
+     "names": [
+      "Off",
+      "On",
+      "On + Boost"
+     ],
+     "desc": "Synchronises CPU simulation and GPU submission via VK_NV_low_latency2 to eliminate the render queue and minimize input lag. Automatically guided to On + Boost when DLSS Frame Generation is enabled.",
+     "key": "REFLEX",
+     "ini": "reflex",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "Fit picture to window",
+     "type": "choice",
+     "names": [
+      "Black bars",
+      "Stretch"
+     ],
+     "desc": "When the window's shape differs from the game resolution's (a 16:9 picture on a 21:9 screen): keep the picture's shape with black bars, or stretch it over the window. This does not expand the camera's view.",
+     "key": "ASPECT",
+     "ini": "aspect",
+     "section": "display",
+     "default": "fit",
+     "live": true,
+     "values": [
+      "fit",
+      "stretch"
+     ]
+    },
+    {
+     "label": "Field of view",
+     "type": "slider",
+     "lo": 70.0,
+     "hi": 140.0,
+     "desc": "How much of the world the camera shows, in percent of the game's own. Game version 1.4.3 only.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "FOV",
+     "ini": "fov",
+     "section": "display",
+     "default": "100",
+     "live": true
+    },
+    {
+     "type": "group",
+     "label": "Colour"
+    },
+    {
+     "label": "Colour profile",
+     "type": "choice",
+     "names": [
+      "Game's own",
+      "Vivid (OLED)",
+      "Clarity",
+      "Custom"
+     ],
+     "desc": "Sets the four values below. Vivid: more contrast and saturation, shadows opened a little (made for OLED screens). Clarity: a little more contrast, saturation and brightness. Moving a value makes the profile Custom. The HUD changes with the picture; this menu does not.",
+     "key": "COLOR_PRESET",
+     "ini": "color_preset",
+     "section": "display",
+     "default": "default",
+     "live": true,
+     "values": [
+      "default",
+      "vivid",
+      "clarity",
+      "custom"
+     ]
+    },
+    {
+     "label": "Brightness",
+     "type": "slider",
+     "lo": -30.0,
+     "hi": 30.0,
+     "desc": "Added to every colour; 0 leaves it.",
+     "step": 1.0,
+     "fmt": "%+.0f %%",
+     "key": "COLOR_BRIGHTNESS",
+     "ini": "color_brightness",
+     "section": "display",
+     "default": "0",
+     "live": true
+    },
+    {
+     "label": "Contrast",
+     "type": "slider",
+     "lo": 70.0,
+     "hi": 150.0,
+     "desc": "Spreads colours away from mid-grey (above 100 %) or towards it; 100 % leaves them.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "COLOR_CONTRAST",
+     "ini": "color_contrast",
+     "section": "display",
+     "default": "100",
+     "live": true
+    },
+    {
+     "label": "Saturation",
+     "type": "slider",
+     "lo": 50.0,
+     "hi": 200.0,
+     "desc": "Colour strength against grey; 100 % leaves it.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "COLOR_SATURATION",
+     "ini": "color_saturation",
+     "section": "display",
+     "default": "100",
+     "live": true
+    },
+    {
+     "label": "Gamma",
+     "type": "slider",
+     "lo": 0.8,
+     "hi": 1.2,
+     "desc": "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them.",
+     "step": 0.02,
+     "fmt": "%.2f",
+     "key": "COLOR_GAMMA",
+     "ini": "color_gamma",
+     "section": "display",
+     "default": "1",
+     "live": true
+    }
+   ]
+  },
+  {
+   "title": "Game",
+   "rows": [
+    {
+     "label": "Game speed follows the clock",
+     "type": "toggle",
+     "desc": "Steps the game by real time, so a slow frame does not slow the game down.",
+     "inverted": false,
+     "key": "REALTIME",
+     "ini": "realtime",
+     "section": "frame rate",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Cloth on the clock",
+     "type": "toggle",
+     "desc": "Steps cloth and hair by real time as well.",
+     "inverted": false,
+     "key": "CLOTH_REALTIME",
+     "ini": "cloth_realtime",
+     "section": "frame rate",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "High frame rate fixes",
+     "type": "toggle",
+     "desc": "Corrects physics that misbehave above 30 frames per second, and objects that stay see-through or invisible above 60.",
+     "inverted": false,
+     "key": "HIGHFPS_FIX",
+     "ini": "highfps_fix",
+     "section": "frame rate",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Console mode",
+     "type": "choice",
+     "names": [
+      "Docked",
+      "Handheld"
+     ],
+     "desc": "Docked renders internally at 1080p; Handheld renders at 720p (55% lighter GPU workload) - pair with FSR / XeSS upscaling for massive FPS gains.",
+     "key": "OPERATION_MODE",
+     "ini": "operation_mode",
+     "section": "language",
+     "default": "docked",
+     "live": false,
+     "values": [
+      "docked",
+      "handheld"
+     ]
+    },
+    {
+     "label": "Keep running out of focus",
+     "type": "toggle",
+     "desc": "On (the default), the game keeps running while you are in another window, and the keyboard stays quiet until the window is in front again. Off, it pauses when its window loses focus, as on the Switch when Home is pressed; a load interrupted that way can stop for good.",
+     "inverted": false,
+     "key": "ASSUME_FOCUS",
+     "ini": "assume_focus",
+     "section": "display",
+     "default": "1",
+     "live": true,
+     "values": [
+      "0",
+      "1"
      ]
     }
    ]
@@ -142,6 +621,141 @@
      ]
     },
     {
+     "label": "Vibration strength",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 300.0,
+     "desc": "How strong the controller vibrates.",
+     "step": 10.0,
+     "fmt": "%.0f %%",
+     "key": "RUMBLE_STRENGTH",
+     "ini": "rumble_strength",
+     "section": "input",
+     "default": "130",
+     "live": true
+    },
+    {
+     "label": "Vibration curve",
+     "type": "slider",
+     "lo": 0.2,
+     "hi": 1.5,
+     "desc": "Lower values make weak vibration stronger.",
+     "step": 0.05,
+     "fmt": "%.2f",
+     "key": "RUMBLE_CURVE",
+     "ini": "rumble_curve",
+     "section": "input",
+     "default": "0.6",
+     "live": true
+    },
+    {
+     "label": "Trigger vibration (Xbox)",
+     "type": "toggle",
+     "desc": "Vibrates the triggers of an Xbox controller too.",
+     "inverted": false,
+     "key": "RUMBLE_TRIGGERS",
+     "ini": "rumble_triggers",
+     "section": "input",
+     "default": "0",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "type": "group",
+     "label": "PlayStation DualSense Immersion"
+    },
+    {
+     "label": "DualSense native USB & Bluetooth",
+     "type": "toggle",
+     "desc": "Enables hardware-level haptic feedback and dynamic adaptive triggers on Sony DualSense controllers.",
+     "inverted": false,
+     "key": "DUALSENSE",
+     "ini": "dualsense",
+     "section": "input",
+     "default": "0",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Adaptive triggers",
+     "type": "toggle",
+     "desc": "Simulates physical trigger resistance, clicks, and recoil tailored to Bananza actions.",
+     "inverted": false,
+     "key": "DUALSENSE_TRIGGERS",
+     "ini": "dualsense_triggers",
+     "section": "input",
+     "default": "1",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Trigger effect strength",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 100.0,
+     "desc": "Scales the mechanical resistance felt on L2 and R2 triggers.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "DUALSENSE_TRIGGER_STRENGTH",
+     "ini": "dualsense_trigger_strength",
+     "section": "input",
+     "default": "100",
+     "live": true
+    },
+    {
+     "label": "Controller speaker audio",
+     "type": "toggle",
+     "desc": "Routes in-game haptic audio cues directly to the controller built-in speaker.",
+     "inverted": false,
+     "key": "DUALSENSE_AUDIO",
+     "ini": "dualsense_audio",
+     "section": "input",
+     "default": "1",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Controller speaker volume",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 150.0,
+     "desc": "Master volume level for the DualSense internal audio driver.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "DUALSENSE_VOL",
+     "ini": "dualsense_vol",
+     "section": "input",
+     "default": "100",
+     "live": true
+    },
+    {
+     "label": "Advanced DualSense voice-coil haptics",
+     "type": "toggle",
+     "desc": "High-definition dual actuator haptic vibrations.",
+     "inverted": false,
+     "key": "DUALSENSE_HAPTICS",
+     "ini": "dualsense_haptics",
+     "section": "input",
+     "default": "1",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
      "label": "Stick dead zone",
      "type": "slider",
      "lo": 0.0,
@@ -154,12 +768,54 @@
      "section": "input",
      "default": "8",
      "live": true
+    },
+    {
+     "label": "Mouse camera sensitivity",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 10.0,
+     "desc": "How fast the mouse turns the camera.",
+     "step": 0.1,
+     "fmt": "%.1f",
+     "key": "MOUSE_SENS",
+     "ini": "mouse_sens",
+     "section": "input",
+     "default": "1",
+     "live": true
     }
    ]
   },
   {
-   "title": "System",
+   "title": "Menu",
    "rows": [
+    {
+     "label": "Menu theme",
+     "type": "choice",
+     "names": [
+      "Bananza (Gold & Obsidian)",
+      "Light (White)",
+      "Dark (Black & Crimson)",
+      "Emerald Forest",
+      "Cosmic Space",
+      "Tactical Navy",
+      "Championship Turf"
+     ],
+     "desc": "Colour palette and accent artwork of the in-game F1 menu. Changes apply immediately.",
+     "key": "MENU_THEME",
+     "ini": "menu_theme",
+     "section": "language",
+     "default": "bananza",
+     "live": true,
+     "values": [
+      "bananza",
+      "light",
+      "dark",
+      "emerald",
+      "space",
+      "tactical",
+      "turf"
+     ]
+    },
     {
      "label": "Menu language",
      "type": "choice",
@@ -186,21 +842,496 @@
    "title": "Advanced",
    "rows": [
     {
+     "type": "group",
+     "label": "Scheduling"
+    },
+    {
+     "label": "Virtual core preemption",
+     "type": "choice",
+     "names": [
+      "Off",
+      "On",
+      "Inheritance only"
+     ],
+     "desc": "Lets a game thread interrupt another one on the same virtual core.",
+     "key": "ASYNC_PREEMPT",
+     "ini": "async_preempt",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1",
+      "2"
+     ]
+    },
+    {
+     "label": "GPU frame prep on its own thread",
+     "type": "toggle",
+     "desc": "Prepares frames for the GPU on a separate thread instead of the game thread. Adds up to one frame of latency.",
+     "inverted": false,
+     "key": "REPLAY_ASYNC",
+     "ini": "replay_async",
+     "section": "performance",
+     "default": "0",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "1 ms Windows timer",
+     "type": "toggle",
+     "desc": "Raises the system timer resolution to 1 ms for steadier frame pacing.",
+     "inverted": false,
+     "key": "TIMER_1MS",
+     "ini": "timer_1ms",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "type": "group",
+     "label": "Shaders and pipelines"
+    },
+    {
+     "label": "Waiting draw handling",
+     "type": "choice",
+     "names": [
+      "Default",
+      "Old (draw)"
+     ],
+     "desc": "Default keeps the current scheduling with a reserved worker for waiting draws; Old (draw) uses the previous scheduling.",
+     "key": "PIPE_WAIT",
+     "ini": "pipe_wait",
+     "section": "performance",
+     "default": "default",
+     "live": false,
+     "values": [
+      "default",
+      "draw"
+     ]
+    },
+    {
+     "label": "Draws skipped while a pipeline builds",
+     "type": "choice",
+     "names": [
+      "Strict",
+      "Any",
+      "Fullscreen passes"
+     ],
+     "desc": "Which draws are dropped instead of waiting for their pipeline.",
+     "key": "PIPE_SKIP",
+     "ini": "pipe_skip",
+     "section": "performance",
+     "default": "fullscreen",
+     "live": false,
+     "values": [
+      "strict",
+      "any",
+      "fullscreen"
+     ]
+    },
+    {
+     "label": "Stage library prebuild",
+     "type": "toggle",
+     "desc": "Builds shader stage libraries ahead of time in the background.",
+     "inverted": false,
+     "key": "LIB_PREBUILD",
+     "ini": "lib_prebuild",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Pipeline prebuild",
+     "type": "toggle",
+     "desc": "Builds known pipelines ahead of time.",
+     "inverted": false,
+     "key": "PIPE_PREBUILD",
+     "ini": "pipe_prebuild",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Graphics pipeline library",
+     "type": "toggle",
+     "desc": "Uses the Vulkan pipeline library extension; turn off if your driver misbehaves with it.",
+     "inverted": false,
+     "key": "GPL",
+     "ini": "gpl",
+     "section": "performance",
+     "default": "",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "type": "group",
+     "label": "Textures and memory"
+    },
+    {
+     "label": "ASTC texture decoding",
+     "type": "choice",
+     "names": [
+      "Automatic",
+      "GPU shader",
+      "Native",
+      "CPU"
+     ],
+     "desc": "Where compressed ASTC textures are decoded.",
+     "key": "ASTC",
+     "ini": "astc",
+     "section": "performance",
+     "default": "auto",
+     "live": false,
+     "values": [
+      "auto",
+      "gpu",
+      "native",
+      "cpu"
+     ]
+    },
+    {
      "label": "GPU memory mode",
      "type": "choice",
-     "values": [
-      "import",
-      "mirror"
-     ],
      "names": [
-      "Import (recommended)",
-      "Mirror"
+      "Automatic",
+      "Import",
+      "Mirror",
+      "Verify"
      ],
-     "desc": "How game memory reaches the GPU. Import: the GPU reads the game memory itself (stable). Mirror: a copy in video memory (faster, but caused crashes and flickering objects in tests).",
+     "desc": "How game memory is shared with the GPU.",
      "key": "MEMORY",
      "ini": "memory",
      "section": "performance",
-     "default": "import",
+     "default": "auto",
+     "live": false,
+     "values": [
+      "auto",
+      "import",
+      "mirror",
+      "verify"
+     ]
+    },
+    {
+     "label": "Texture aliasing",
+     "type": "toggle",
+     "desc": "A new texture created over a live texture's memory starts with that content instead of empty.",
+     "inverted": false,
+     "key": "TEX_ALIAS",
+     "ini": "tex_alias",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Texture memory limit",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 100.0,
+     "desc": "Percent of video memory above which textures the game released are dropped (they come back from storage when used again). 0 keeps them.",
+     "step": 1.0,
+     "fmt": "%.0f%%",
+     "key": "TEX_VRAM_PRESSURE",
+     "ini": "tex_vram_pressure",
+     "section": "performance",
+     "default": "90",
+     "live": false
+    },
+    {
+     "label": "Compress ASTC to BC3",
+     "type": "toggle",
+     "desc": "With the GPU decoder: re-encodes decoded ASTC textures to BC3, a quarter of the video memory. For GPUs with 4 GB or less; textures look slightly blockier.",
+     "inverted": false,
+     "key": "ASTC_BC",
+     "ini": "astc_bc",
+     "section": "performance",
+     "default": "0",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "type": "group",
+     "label": "Render fixes"
+    },
+    {
+     "label": "LOD guard",
+     "type": "toggle",
+     "desc": "Prevents objects flashing in the wrong place or a flat far field for a frame, by waiting for the game to finish rewriting level-of-detail data before the GPU reads it.",
+     "inverted": false,
+     "key": "LOD_GUARD",
+     "ini": "lod_guard",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Constant buffer fix",
+     "type": "toggle",
+     "desc": "Fills the driver-reserved constant bank c0 (storage sizes, dispatch size, point size, base instance) instead of reading zeros.",
+     "inverted": false,
+     "key": "FIX_C0",
+     "ini": "fix_c0",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Zero new GPU memory",
+     "type": "toggle",
+     "desc": "New GPU memory pools start zero-filled, as Switch memory does.",
+     "inverted": false,
+     "key": "FIX_ZERO",
+     "ini": "fix_zero",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Skip repeated binds",
+     "type": "toggle",
+     "desc": "Optimisation: skips bindings that did not change.",
+     "inverted": false,
+     "key": "BIND_SKIP",
+     "ini": "bind_skip",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Shader memo",
+     "type": "toggle",
+     "desc": "Optimisation: remembers shader lookups.",
+     "inverted": false,
+     "key": "SHADER_MEMO",
+     "ini": "shader_memo",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Pipeline memo",
+     "type": "toggle",
+     "desc": "Optimisation: reuses the previous draw's pipeline when its state repeats.",
+     "inverted": false,
+     "key": "PIPE_MEMO",
+     "ini": "pipe_memo",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Texture binding memo",
+     "type": "toggle",
+     "desc": "Optimisation: remembers texture descriptors between draws.",
+     "inverted": false,
+     "key": "TEX_MEMO",
+     "ini": "tex_memo",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Descriptor templates",
+     "type": "toggle",
+     "desc": "Optimisation: updates descriptors in bulk.",
+     "inverted": false,
+     "key": "DESC_TEMPLATE",
+     "ini": "desc_template",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Skip repeated push constants",
+     "type": "toggle",
+     "desc": "Optimisation: skips push constants that did not change.",
+     "inverted": false,
+     "key": "PUSH_SKIP",
+     "ini": "push_skip",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Early GPU submission",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 1000.0,
+     "desc": "Submits GPU work in parts every N draws between passes so the GPU starts earlier; 0 turns it off.",
+     "step": 8.0,
+     "fmt": "%.0f",
+     "key": "SPLIT_DRAWS",
+     "ini": "split_draws",
+     "section": "performance",
+     "default": "64",
+     "live": false
+    },
+    {
+     "type": "group",
+     "label": "Vulkan"
+    },
+    {
+     "label": "Validation layer",
+     "type": "toggle",
+     "desc": "Checks every Vulkan call and slows the game down a lot.",
+     "inverted": false,
+     "key": "VK_VALIDATION",
+     "ini": "vk_validation",
+     "section": "performance",
+     "default": "0",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Dynamic vertex state",
+     "type": "choice",
+     "names": [
+      "Automatic",
+      "Off",
+      "On"
+     ],
+     "desc": "Forces dynamic vertex input on or off; the default depends on the GPU.",
+     "key": "VK_DYN_VERTEX",
+     "ini": "vk_dyn_vertex",
+     "section": "performance",
+     "default": "",
+     "live": false,
+     "values": [
+      "",
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Dynamic alpha to coverage",
+     "type": "choice",
+     "names": [
+      "Automatic",
+      "Off",
+      "On"
+     ],
+     "desc": "Forces dynamic alpha to coverage on or off. Default: off on AMD's driver for RDNA 2 and older, which draws characters black with it, on elsewhere.",
+     "key": "VK_DYN_A2C",
+     "ini": "vk_dyn_a2c",
+     "section": "performance",
+     "default": "",
+     "live": false,
+     "values": [
+      "",
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Pin subgroup size",
+     "type": "toggle",
+     "desc": "Fixes the shader subgroup size.",
+     "inverted": false,
+     "key": "VK_SUBGROUP_PIN",
+     "ini": "vk_subgroup_pin",
+     "section": "performance",
+     "default": "1",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "type": "group",
+     "label": "Diagnostics"
+    },
+    {
+     "label": "Flight recorder",
+     "type": "toggle",
+     "desc": "Keeps a short history and saves it when a frame freezes.",
+     "inverted": false,
+     "key": "FLIGHT",
+     "ini": "flight",
+     "section": "diagnostics",
+     "default": "0",
+     "live": false,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Freeze threshold (ms)",
+     "type": "slider",
+     "lo": 20.0,
+     "hi": 1000.0,
+     "desc": "Frame time that counts as a freeze.",
+     "step": 10.0,
+     "fmt": "%.0f",
+     "key": "FLIGHT_SPIKE_MS",
+     "ini": "flight_spike_ms",
+     "section": "diagnostics",
+     "default": "100",
      "live": false
     }
    ]

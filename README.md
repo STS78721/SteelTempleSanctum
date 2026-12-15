@@ -10,6 +10,7 @@ keep them up to date automatically, switch graphics presets, and start any game 
 
 [![Release](https://img.shields.io/github/v/release/STS78721/SteelTempleSanctum?include_prereleases&label=release&color=e8243a)](https://github.com/STS78721/SteelTempleSanctum/releases)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078d4)
+![Linux / Steam Deck](https://img.shields.io/badge/Linux%20%2F%20Steam%20Deck-AppImage-e95420)
 ![Controller first](https://img.shields.io/badge/controller-first-2bb3c0)
 ![No game files](https://img.shields.io/badge/game%20files-never%20included-3a3a3a)
 
@@ -112,8 +113,9 @@ available update in one press.
 ### ⚙️ Each game's own settings + one-press Quick Graphics Presets
 
 A port's **Settings** tab shows the exact pages, options, descriptions, and defaults from the game's own in-game menu,
-in the port's colours — across **all 8 ports** (MKW-THWOMP, MasterSword, TotK SteelTempleBuild, SlowSeparation,
-ShadowRacket, dkb-BANANAS, WonderBloom, and YATMB), plus any future port added to `catalog.json`.
+in the port's colours — across **all 14 SteelTemple ports** (MKW-THWOMP, MasterSword, TotK SteelTempleBuild,
+SlowSeparation, ShadowRacket, dkb-BANANAS, WonderBloom, YATMB, ORBIT, SUNHOUND, BYEGUIDE, SkywardTears, WildWinds,
+and SMPJ-DiceBreaker), plus any future port added to `catalog.json`.
 
 - **One-press Quick Graphics Presets (`X`):** Switch between **Clean Default (1080p)**, **Balanced 1440p 60**,
   **Native 4K 60**, and **Handheld / Battery** from the preset bar or the `X` menu. Every preset validates its keys
@@ -275,16 +277,22 @@ includes optional, off-by-default **Discord Rich Presence**.
 | Donkey Kong Bananza | **dkb-BANANAS** | [STS78721/dkb-BANANAS](https://github.com/STS78721/dkb-BANANAS) |
 | Super Mario Bros. Wonder | **WonderBloom** | [STS78721/SMBWONDERBLOOM](https://github.com/STS78721/SMBWONDERBLOOM) |
 | Yoshi and the Mysterious Book | **YATMB** | [STS78721/YATMB](https://github.com/STS78721/YATMB) |
+| Orbitals | **ORBIT** | [STS78721/ORBIT](https://github.com/STS78721/ORBIT) |
+| Star Fox | **SUNHOUND** | [STS78721/SUNHOUND](https://github.com/STS78721/SUNHOUND) |
+| Nintendo Switch 2 Welcome Tour | **BYEGUIDE** | [STS78721/BYEGUIDE](https://github.com/STS78721/BYEGUIDE) |
+| The Legend of Zelda: Tears of the Kingdom (NS2) | **SkywardTears** | [STS78721/SkywardTears](https://github.com/STS78721/SkywardTears) |
+| The Legend of Zelda: Breath of the Wild (NS2) | **WildWinds** | [STS78721/WildWinds](https://github.com/STS78721/WildWinds) |
+| Super Mario Party Jamboree | **SMPJ-DiceBreaker** | [STS78721/SMPJ-DiceBreaker](https://github.com/STS78721/SMPJ-DiceBreaker) |
 
 New SteelTemple ports and releases show up automatically via [`catalog.json`](catalog.json). Press **`+`** (`Menu` /
 `Options` / `F5`) to check right away.
 
 ## Getting started
 
-1. Download the latest Sanctum from [**Releases**](https://github.com/STS78721/SteelTempleSanctum/releases) and
-   unzip it anywhere.
-2. Start `SteelTemple-Sanctum.exe`. Ports you already have appear on Home within a few seconds.
-   From then on Sanctum updates itself: a new version downloads in the background and goes in when you close it.
+1. Download the latest Sanctum from [**Releases**](https://github.com/STS78721/SteelTempleSanctum/releases):
+   - **Windows:** unzip `SteelTemple-Sanctum-<ver>-Portable.zip` anywhere and start `SteelTemple-Sanctum.exe`.
+   - **Linux / Steam Deck:** mark `SteelTemple-Sanctum-<ver>-x86_64.AppImage` executable (`chmod +x`) and run it (or add it to Steam as a Non-Steam Game for Gaming Mode).
+2. Ports you already have appear on Home within a few seconds. From then on Sanctum updates itself: a new version downloads in the background and goes in when you close it.
 3. Open **Get ports** to download more. A port that builds its game from your files asks for them on its first
    start, through **Set up** on its page — and future updates automatically back up your saves and relink in the
    background.
@@ -315,9 +323,9 @@ keeps its files, the test hooks, and a map of the source.
 
 ## 🙏 Credits & licence
 
-Part of the SteelTemple recomp family alongside **[SkywardTears](https://github.com/STS78721/SkywardTears)**, **[WildWinds](https://github.com/STS78721/WildWinds)**, **[MKW-THWOMP](https://github.com/STS78721/MKW-THWOMP)**, **[YATMB](https://github.com/STS78721/YATMB)**, **[MTF-ShadowRacket](https://github.com/STS78721/MTF-ShadowRacket)**, **[SlowSeparation](https://github.com/STS78721/SlowSeparation)**, **[OOT-MASTERSWORD](https://github.com/STS78721/OOT-MASTERSWORD)**, **[dkb-BANANAS](https://github.com/STS78721/dkb-BANANAS)**, **[ORBIT](https://github.com/STS78721/ORBIT)**, **[SUNHOUND](https://github.com/STS78721/SUNHOUND)**, **[SMBWONDERBLOOM](https://github.com/STS78721/SMBWONDERBLOOM)**, **[BYEGUIDE](https://github.com/STS78721/BYEGUIDE)**, and **[totk-pc-recomp-SteelTempleBuild](https://github.com/STS78721/totk-pc-recomp-SteelTempleBuild)**. Built by **SteelTemple**. It uses [SDL3](https://libsdl.org) (zlib),
-[Dear ImGui](https://github.com/ocornut/imgui) (MIT), [stb_image](https://github.com/nothings/stb) (public domain /
-MIT) and [Roboto](https://fonts.google.com/specimen/Roboto) (Apache 2.0).
+Part of the SteelTemple recomp family alongside **[SkywardTears](https://github.com/STS78721/SkywardTears)**, **[WildWinds](https://github.com/STS78721/WildWinds)**, **[SMPJ-DiceBreaker](https://github.com/STS78721/SMPJ-DiceBreaker)**, **[MKW-THWOMP](https://github.com/STS78721/MKW-THWOMP)**, **[YATMB](https://github.com/STS78721/YATMB)**, **[MTF-ShadowRacket](https://github.com/STS78721/MTF-ShadowRacket)**, **[SlowSeparation](https://github.com/STS78721/SlowSeparation)**, **[OOT-MASTERSWORD](https://github.com/STS78721/OOT-MASTERSWORD)**, **[dkb-BANANAS](https://github.com/STS78721/dkb-BANANAS)**, **[ORBIT](https://github.com/STS78721/ORBIT)**, **[SUNHOUND](https://github.com/STS78721/SUNHOUND)**, **[SMBWONDERBLOOM](https://github.com/STS78721/SMBWONDERBLOOM)**, **[BYEGUIDE](https://github.com/STS78721/BYEGUIDE)**, and **[totk-pc-recomp-SteelTempleBuild](https://github.com/STS78721/totk-pc-recomp-SteelTempleBuild)**.
+
+Built by **SteelTemple** using [SDL3](https://libsdl.org) (zlib), [Dear ImGui](https://github.com/ocornut/imgui) (MIT), [stb_image](https://github.com/nothings/stb) (public domain / MIT), and [Roboto](https://fonts.google.com/specimen/Roboto) (Apache 2.0). See `LICENSE` and `licenses/` for full terms.
 
 <sub>SteelTemple Sanctum is an unofficial fan project. It is not affiliated with or endorsed by Nintendo. All game
 titles are trademarks of their respective owners.</sub>

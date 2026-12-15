@@ -2,7 +2,7 @@
  "port": "yatmb",
  "ini": "yatmb.ini",
  "prefix": "NS2_",
- "read_from": "882ee75 (2026-11-23, Add Yoshi and the Mysterious Book PC (0.1.0) runtime, shader fixes, Se)",
+ "read_from": "fedbbd4 (2026-12-14, SteelTemple YATMB 0.6.0 release prep: manifests, defaults, CHANGELOG &)",
  "pages": [
   {
    "title": "Display",
@@ -52,7 +52,7 @@
      "key": "VK_PRESENT",
      "ini": "vk_present",
      "section": "display",
-     "default": "mailbox",
+     "default": "fifo",
      "live": true,
      "values": [
       "mailbox",
@@ -78,6 +78,153 @@
       "off",
       "fps",
       "full"
+     ]
+    },
+    {
+     "type": "group",
+     "label": "HDR"
+    },
+    {
+     "label": "HDR output",
+     "type": "choice",
+     "names": [
+      "Off",
+      "On"
+     ],
+     "desc": "Native HDR10: the game's own HDR renderer writes a 10-bit picture for your display's range. HDR must be on in the system's display settings.",
+     "key": "HDR",
+     "ini": "hdr",
+     "section": "display",
+     "default": "off",
+     "live": true,
+     "values": [
+      "off",
+      "on"
+     ]
+    },
+    {
+     "label": "Peak brightness",
+     "type": "slider",
+     "lo": 400.0,
+     "hi": 4000.0,
+     "desc": "The brightest the display can show. Highlights are tone mapped to end here.",
+     "step": 50.0,
+     "fmt": "%.0f nits",
+     "key": "HDR_PEAK",
+     "ini": "hdr_peak",
+     "section": "display",
+     "default": "1000",
+     "live": true
+    },
+    {
+     "label": "Paper white",
+     "type": "slider",
+     "lo": 80.0,
+     "hi": 500.0,
+     "desc": "Brightness of plain white surfaces in the 3D scene, and with it of the whole picture. 203 is the HDR reference white.",
+     "step": 5.0,
+     "fmt": "%.0f nits",
+     "key": "HDR_PAPER_WHITE",
+     "ini": "hdr_paper_white",
+     "section": "display",
+     "default": "203",
+     "live": true
+    },
+    {
+     "label": "Interface brightness",
+     "type": "slider",
+     "lo": 80.0,
+     "hi": 500.0,
+     "desc": "Brightness of white in the game's interface and in this menu.",
+     "step": 5.0,
+     "fmt": "%.0f nits",
+     "key": "HDR_UI_BRIGHTNESS",
+     "ini": "hdr_ui_brightness",
+     "section": "display",
+     "default": "203",
+     "live": true
+    },
+    {
+     "type": "group",
+     "label": "Stereoscopic 3D"
+    },
+    {
+     "label": "3D output",
+     "type": "choice",
+     "values": [
+      "off",
+      "sbs",
+      "ou",
+      "leia"
+     ],
+     "names": [
+      "Off",
+      "Side by side",
+      "Over/under",
+      "LeiaSR display"
+     ],
+     "desc": "The game renders the scene twice, once for each eye. Side by side and over/under are for 3D TVs, projectors and headsets; LeiaSR is for glasses-free displays such as Acer SpatialLabs. Frame generation is off in 3D.",
+     "key": "STEREO",
+     "ini": "stereo",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "Depth",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 100.0,
+     "desc": "How far apart the two eyes' cameras are. Lower it if the background is hard to fuse.",
+     "step": 5.0,
+     "fmt": "%.0f",
+     "key": "STEREO_DEPTH",
+     "ini": "stereo_depth",
+     "section": "display",
+     "default": "40",
+     "live": true
+    },
+    {
+     "label": "Convergence",
+     "type": "slider",
+     "lo": 25.0,
+     "hi": 400.0,
+     "desc": "What appears at the depth of the screen. At 100 % it is Yoshi; lower values pull the screen towards you and push the scene behind it, higher ones bring more of the scene out.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "STEREO_CONVERGENCE",
+     "ini": "stereo_convergence",
+     "section": "display",
+     "default": "100",
+     "live": true
+    },
+    {
+     "label": "Interface depth",
+     "type": "slider",
+     "lo": -50.0,
+     "hi": 50.0,
+     "desc": "Moves the game's interface behind the screen (above 0) or in front of it (below 0).",
+     "step": 5.0,
+     "fmt": "%.0f",
+     "key": "STEREO_UI_DEPTH",
+     "ini": "stereo_ui_depth",
+     "section": "display",
+     "default": "0",
+     "live": true
+    },
+    {
+     "label": "Swap eyes",
+     "type": "toggle",
+     "desc": "For displays that show the pictures to the wrong eyes: near and far look reversed.",
+     "inverted": false,
+     "key": "STEREO_SWAP",
+     "ini": "stereo_swap",
+     "section": "display",
+     "default": "0",
+     "live": true,
+     "values": [
+      "0",
+      "1"
      ]
     },
     {
@@ -176,7 +323,9 @@
       "900",
       "1080",
       "1440",
-      "2160"
+      "2160",
+      "3456",
+      "4320"
      ],
      "names": [
       "Original",
@@ -184,13 +333,97 @@
       "900p",
       "1080p",
       "1440p",
-      "2160p (4K)"
+      "2160p (4K)",
+      "3456p (6K)",
+      "4320p (8K)"
      ],
      "desc": "Internal frame size (3D and HUD). Original uses the console tier. Higher values turn off dynamic shrink where supported. Restart.",
      "key": "RESOLUTION",
      "ini": "resolution",
      "section": "graphics",
      "default": "original",
+     "live": false
+    },
+    {
+     "label": "Aspect ratio",
+     "type": "choice",
+     "values": [
+      "fit",
+      "auto",
+      "window",
+      "16:9",
+      "21:9",
+      "32:9",
+      "16:10",
+      "stretch"
+     ],
+     "names": [
+      "16:9 (Fit)",
+      "Auto (Display)",
+      "Window",
+      "16:9",
+      "21:9 Ultrawide",
+      "32:9 Super Ultrawide",
+      "16:10",
+      "Stretch"
+     ],
+     "desc": "Display aspect ratio: 16:9 (Fit), Auto (matches display), Window (fills any window shape Hor+/Vert+), native 21:9 Ultrawide, 32:9 Super Ultrawide (2160p renders 7680x2160), 16:10 (Steam Deck), or Stretch. Restart to change the shape.",
+     "key": "ASPECT",
+     "ini": "aspect",
+     "section": "display",
+     "default": "fit",
+     "live": true
+    },
+    {
+     "label": "HUD position",
+     "type": "choice",
+     "values": [
+      "16:9",
+      "edges"
+     ],
+     "names": [
+      "16:9 area",
+      "Screen edges"
+     ],
+     "desc": "On non-16:9 shapes (Window / 21:9 / 32:9 / 16:10): keep the HUD in the centred 16:9 area, or dock each piece to its screen edge or corner.",
+     "key": "HUD_POSITION",
+     "ini": "hud_position",
+     "section": "display",
+     "default": "16:9",
+     "live": true
+    },
+    {
+     "label": "Render scale (UE5 TSR)",
+     "type": "choice",
+     "values": [
+      "game",
+      "33",
+      "50",
+      "58",
+      "67",
+      "75",
+      "85",
+      "100",
+      "125",
+      "150"
+     ],
+     "names": [
+      "Game Default",
+      "33% (Ultra Perf)",
+      "50% (Performance)",
+      "58% (Balanced)",
+      "67% (Quality)",
+      "75% (Ultra Quality)",
+      "85%",
+      "100% (Native)",
+      "125% (SSAA)",
+      "150% (SSAA)"
+     ],
+     "desc": "Internal UE5 3D render resolution percentage (r.ScreenPercentage). Below 100% uses UE5 Temporal Super Resolution for higher FPS; above 100% supersamples. Restart to apply.",
+     "key": "RENDER_SCALE",
+     "ini": "render_scale",
+     "section": "display",
+     "default": "game",
      "live": false
     },
     {
@@ -218,31 +451,77 @@
      "live": false
     },
     {
-     "label": "Scaling to the window",
+     "label": "Upscaler quality preset",
      "type": "choice",
      "values": [
-      "fsr",
-      "bilinear",
-      "off"
+      "native",
+      "ultra_quality",
+      "quality",
+      "balanced",
+      "performance",
+      "ultra_performance"
      ],
      "names": [
-      "AMD FSR 1.0",
-      "Bilinear",
-      "Off"
+      "Native AA / DLAA (100%)",
+      "Ultra Quality (77%)",
+      "Quality (67%)",
+      "Balanced (58%)",
+      "Performance (50%)",
+      "Ultra Performance (33%)"
      ],
-     "desc": "How the picture is scaled when the window is larger than the game resolution. FSR keeps edges and detail sharper than bilinear.",
-     "key": "UPSCALER",
-     "ini": "upscaler",
+     "desc": "Internal 3D render scale for DLSS, FSR 4, FSR 3.1, and XeSS: Native AA / DLAA (100%), Ultra Quality (77%), Quality (67%), Balanced (58%), Performance (50%), Ultra Performance (33%). Restart.",
+     "key": "UPSCALER_PRESET",
+     "ini": "upscaler_preset",
      "section": "display",
-     "default": "fsr",
+     "default": "quality",
+     "live": false
+    },
+    {
+     "label": "DLSS AI model",
+     "type": "choice",
+     "values": [
+      "auto",
+      "transformer2",
+      "transformer",
+      "cnn"
+     ],
+     "names": [
+      "Auto",
+      "Transformer 2 (DLSS 4.5 M/L)",
+      "Transformer (DLSS 4 K)",
+      "CNN (Preset F)"
+     ],
+     "desc": "NVIDIA Streamline DLSS neural model: Transformer 2 (DLSS 4.5 Preset M/L), Transformer (DLSS 4 Preset K), CNN (Preset F), or Auto.",
+     "key": "DLSS_MODEL",
+     "ini": "dlss_model",
+     "section": "display",
+     "default": "transformer2",
      "live": true
     },
     {
-     "label": "FSR sharpness",
+     "label": "FSR 4 neural model",
+     "type": "choice",
+     "values": [
+      "auto",
+      "lite"
+     ],
+     "names": [
+      "Auto (GPU Optimal)",
+      "INT8 Lite (Handheld / Fast)"
+     ],
+     "desc": "AMD FSR 4.1.2 model selection: Auto (FP8 on RDNA 4, INT8 on RDNA 3/2, INT8 Lite on Steam Deck / non-AMD GPUs) or force INT8 Lite for faster handheld/iGPU inference. Restart.",
+     "key": "FSR4_MODEL",
+     "ini": "fsr4_model",
+     "section": "display",
+     "default": "auto",
+     "live": false
+    },
+    {
+     "label": "Upscaler sharpness",
      "type": "slider",
      "lo": 0.0,
      "hi": 100.0,
-     "desc": "Sharpening after FSR scaling; 0 turns it off.",
+     "desc": "Adaptive RCAS sharpening strength for FSR 4, FSR 3.1, FSR 1.0, NVIDIA NIS, and MAKO Scaler; 0 turns it off.",
      "step": 5.0,
      "fmt": "%.0f %%",
      "key": "SHARPNESS",
@@ -252,25 +531,25 @@
      "live": true
     },
     {
-     "label": "Frame Generation",
+     "label": "Frame Gen multiplier",
      "type": "choice",
      "values": [
-      "off",
-      "msm_fg",
-      "fsr3_fg",
-      "xefg"
+      "2x",
+      "3x",
+      "4x",
+      "6x"
      ],
      "names": [
-      "Off",
-      "Nodix SMFG",
-      "AMD FSR 3 FG",
-      "Intel XeFG"
+      "2x (2x FPS)",
+      "3x (3x FPS)",
+      "4x (4x FPS)",
+      "6x (RTX 50 MFG)"
      ],
-     "desc": "Generates interpolated frames between rendered frames to multiply smoothness. Intel XeSS MFG, AMD FSR 3.1 FG, and Nodix MSM-FG provide GPU compute motion interpolation across hardware.",
-     "key": "FG_MODE",
-     "ini": "fg_mode",
+     "desc": "Presented frames per rendered frame (2x = 120 FPS, 3x = 180 FPS, 4x = 240 FPS, 6x on RTX 50).",
+     "key": "FG_MULT",
+     "ini": "fg_mult",
      "section": "display",
-     "default": "off",
+     "default": "2x",
      "live": true
     },
     {
@@ -282,11 +561,11 @@
       "4x"
      ],
      "names": [
-      "2x",
-      "3x",
-      "4x"
+      "2x (2x FPS)",
+      "3x (3x FPS)",
+      "4x (4x FPS)"
      ],
-     "desc": "Number of presented frames per rendered frame. 2x and 3x are universally supported across all Super Motion modes, and 4x/6x are supported via compute on modern GPUs.",
+     "desc": "Presented frames per rendered frame (2x = 120 FPS, 3x = 180 FPS, 4x = 240 FPS, 6x on RTX 50).",
      "key": "FG_MULT",
      "ini": "fg_mult",
      "section": "display",
@@ -294,25 +573,216 @@
      "live": true
     },
     {
-     "label": "Low-latency mode",
+     "label": "Optical flow sensitivity",
+     "type": "slider",
+     "lo": 10.0,
+     "hi": 100.0,
+     "desc": "Motion-vector interpolation blend sensitivity for GPU Optical-Flow Frame Generation.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "FG_FLOW",
+     "ini": "fg_flow",
+     "section": "display",
+     "default": "80",
+     "live": true
+    },
+    {
+     "label": "NVIDIA Reflex Low Latency",
+     "type": "choice",
+     "values": [
+      "off",
+      "on",
+      "boost"
+     ],
+     "names": [
+      "Off",
+      "On",
+      "On + Boost"
+     ],
+     "desc": "Synchronises CPU simulation and GPU submission via VK_NV_low_latency2 / Streamline Reflex to minimize input lag.",
+     "key": "REFLEX",
+     "ini": "reflex",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "AMD Anti-Lag 2",
+     "type": "choice",
+     "values": [
+      "off",
+      "on"
+     ],
+     "names": [
+      "Off",
+      "On"
+     ],
+     "desc": "Synchronises CPU frame pacing with GPU execution via VK_AMD_anti_lag to minimize click-to-photon latency on AMD Radeon GPUs & Steam Deck.",
+     "key": "ANTILAG2",
+     "ini": "antilag2",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "Intel Xe Low Latency (XeLL)",
+     "type": "choice",
+     "values": [
+      "off",
+      "on"
+     ],
+     "names": [
+      "Off",
+      "On"
+     ],
+     "desc": "Intel Xe Low Latency frame pacing for Intel Arc and Iris Xe graphics. Dynamically synchronizes render dispatch and presentation to reduce click-to-photon latency.",
+     "key": "XELL",
+     "ini": "xell",
+     "section": "display",
+     "default": "off",
+     "live": true
+    },
+    {
+     "label": "Frame Warp (Reflex 2 — Experimental)",
+     "type": "toggle",
+     "desc": "Experimental pure-Vulkan late camera reprojection (~0.09 ms at 4K) that works on NVIDIA, AMD, Intel, and Steam Deck. Off by default; enable only for testing.",
+     "inverted": false,
+     "key": "FRAMEWARP",
+     "ini": "framewarp",
+     "section": "display",
+     "default": "0",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Frame Warp mode (Experimental)",
      "type": "choice",
      "values": [
       "auto",
-      "boost",
-      "on",
-      "off"
+      "rstick",
+      "steer",
+      "demo"
      ],
      "names": [
-      "Automatic",
-      "On + Boost",
-      "On",
-      "Off"
+      "Auto",
+      "Camera stick",
+      "Left stick",
+      "Demo sweep"
      ],
-     "desc": "Reduces render queue latency with NVIDIA Reflex, AMD Anti-Lag 2, or Intel XeLL.",
-     "key": "LOW_LATENCY",
-     "ini": "low_latency",
+     "desc": "Which late-latched input drives experimental Frame Warp: Auto (mouse/camera), Camera stick, Left stick, or Demo sweep.",
+     "key": "FRAMEWARP_MODE",
+     "ini": "framewarp_mode",
      "section": "display",
-     "default": "boost",
+     "default": "auto",
+     "live": true
+    },
+    {
+     "type": "group",
+     "label": "DLSS 5"
+    },
+    {
+     "label": "Neural Rendering",
+     "type": "choice",
+     "names": [
+      "Off",
+      "On"
+     ],
+     "desc": "NVIDIA's DLSS 5 model reworks light and materials in the upscaled 3D scene. Needs your own nvngx_dlssnr.dll beside the game's executable, and DLSS, FSR 3/4 or XeSS as the upscaler.",
+     "key": "DLSS5",
+     "ini": "dlss5",
+     "section": "display",
+     "default": "off",
+     "live": true,
+     "values": [
+      "off",
+      "on"
+     ]
+    },
+    {
+     "label": "Style",
+     "type": "choice",
+     "values": [
+      "default",
+      "natural",
+      "cinematicDefault"
+     ],
+     "names": [
+      "Default",
+      "Natural",
+      "Cinematic"
+     ],
+     "desc": "Default is the strongest, Natural keeps closer to the game's own tones, Cinematic is softer.",
+     "key": "DLSS5_STYLE",
+     "ini": "dlss5_style",
+     "section": "display",
+     "default": "default",
+     "live": true
+    },
+    {
+     "label": "Model preset",
+     "type": "choice",
+     "values": [
+      "auto",
+      "1",
+      "2",
+      "3Auto"
+     ],
+     "names": [
+      "Auto",
+      "1",
+      "2",
+      "3"
+     ],
+     "desc": "Which of the library's models runs. Auto lets it choose.",
+     "key": "DLSS5_PRESET",
+     "ini": "dlss5_preset",
+     "section": "display",
+     "default": "auto",
+     "live": true
+    },
+    {
+     "label": "Intensity",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 200.0,
+     "desc": "Overall strength. A change takes hold half a second after you stop moving the slider.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "DLSS5_INTENSITY",
+     "ini": "dlss5_intensity",
+     "section": "display",
+     "default": "100",
+     "live": true
+    },
+    {
+     "label": "Local structure",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 200.0,
+     "desc": "How strongly the model works fine detail and surfaces.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "DLSS5_STRUCTURE",
+     "ini": "dlss5_structure",
+     "section": "display",
+     "default": "100",
+     "live": true
+    },
+    {
+     "label": "Local tone",
+     "type": "slider",
+     "lo": 0.0,
+     "hi": 200.0,
+     "desc": "How strongly the model reworks local light and shade.",
+     "step": 5.0,
+     "fmt": "%.0f %%",
+     "key": "DLSS5_TONE",
+     "ini": "dlss5_tone",
+     "section": "display",
+     "default": "100",
      "live": true
     }
    ]
@@ -382,6 +852,26 @@
      ]
     },
     {
+     "label": "Controller backend",
+     "type": "choice",
+     "names": [
+      "Automatic",
+      "XInput only",
+      "All backends"
+     ],
+     "desc": "Which Windows driver API reads controllers (restart required). Choose XInput only if a 2.4GHz wireless dongle (such as GameSir Cyclone 2) is not detected.",
+     "key": "PAD_BACKEND",
+     "ini": "pad_backend",
+     "section": "input",
+     "default": "auto",
+     "live": false,
+     "values": [
+      "auto",
+      "xinput",
+      "all"
+     ]
+    },
+    {
      "label": "Motion controls",
      "type": "toggle",
      "desc": "Aiming with the controller's gyroscope.",
@@ -409,6 +899,51 @@
      "section": "input",
      "default": "8",
      "live": true
+    },
+    {
+     "label": "DualSense native USB & Bluetooth",
+     "type": "toggle",
+     "desc": "Enables hardware-level haptic feedback and dynamic adaptive triggers on Sony DualSense controllers.",
+     "inverted": false,
+     "key": "DUALSENSE",
+     "ini": "dualsense",
+     "section": "input",
+     "default": "0",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Advanced DualSense voice-coil haptics",
+     "type": "toggle",
+     "desc": "High-definition dual actuator haptic vibrations.",
+     "inverted": false,
+     "key": "DUALSENSE_HAPTICS",
+     "ini": "dualsense_haptics",
+     "section": "input",
+     "default": "1",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
+    },
+    {
+     "label": "Adaptive triggers",
+     "type": "toggle",
+     "desc": "Simulates physical trigger resistance, clicks, and recoil tailored to in-game actions.",
+     "inverted": false,
+     "key": "DUALSENSE_TRIGGERS",
+     "ini": "dualsense_triggers",
+     "section": "input",
+     "default": "1",
+     "live": true,
+     "values": [
+      "0",
+      "1"
+     ]
     }
    ]
   },
@@ -450,10 +985,10 @@
      ],
      "names": [
       "Automatic",
-      "Import (recommended)",
+      "Import (iGPU / UMA)",
       "Mirror"
      ],
-     "desc": "How the GPU reads the game's memory. Import is fastest on discrete GPUs; Mirror copies modified ranges.",
+     "desc": "How the GPU reads the game's memory. Auto (Mirror on discrete GPUs, Import on integrated GPUs) is fastest.",
      "key": "MEMORY",
      "ini": "memory",
      "section": "performance",

@@ -244,18 +244,20 @@ std::string export_crash_diagnostics(int port_idx, const Install *in, const Last
             sys += "Last Perf:       " + ps.text + " (" + std::to_string(ps.frames) + " frames)\n";
         }
     }
-    SDL_SaveFile((stage + "\\system.txt").c_str(), sys.data(), sys.size());
+    SDL_SaveFile((stage + SANCTUM_SEP "system.txt").c_str(), sys.data(), sys.size());
 
     // 2. settings-diff.txt
     std::string diff = build_settings_diff(port_idx, pdir);
-    SDL_SaveFile((stage + "\\settings-diff.txt").c_str(), diff.data(), diff.size());
+    SDL_SaveFile((stage + SANCTUM_SEP "settings-diff.txt").c_str(), diff.data(), diff.size());
 
     // 3. log-tail.txt (last 64 KB, sanitized)
     std::string log_path = (lr && !lr->log.empty()) ? lr->log : "";
     if (log_path.empty() && in) {
-        for (const char *cand : {"mastersword_log.txt", "logs\\mkw.log", "logs\\totk.log", "logs\\ff.log",
-                                 "logs\\mtf.log", "logs\\dkb.log", "logs\\smbw.log", "logs\\yatmb.log"}) {
-            std::string full = in->dir + "\\" + cand;
+        for (const char *cand : {"mastersword_log.txt", "logs" SANCTUM_SEP "mkw.log", "logs" SANCTUM_SEP "totk.log",
+                                 "logs" SANCTUM_SEP "botw.log", "logs" SANCTUM_SEP "smpj.log", "logs" SANCTUM_SEP "ff.log",
+                                 "logs" SANCTUM_SEP "mtf.log", "logs" SANCTUM_SEP "dkb.log", "logs" SANCTUM_SEP "smbw.log",
+                                 "logs" SANCTUM_SEP "yatmb.log"}) {
+            std::string full = in->dir + SANCTUM_SEP + cand;
             if (SDL_GetPathInfo(full.c_str(), nullptr)) { log_path = full; break; }
         }
     }
@@ -263,7 +265,7 @@ std::string export_crash_diagnostics(int port_idx, const Install *in, const Last
                                          : read_tail_bytes(log_path, 65536);
     if (ltail.empty()) ltail = "# Log file was empty or unreadable.\n";
     ltail = sanitize_text(std::move(ltail), pdir);
-    SDL_SaveFile((stage + "\\log-tail.txt").c_str(), ltail.data(), ltail.size());
+    SDL_SaveFile((stage + SANCTUM_SEP "log-tail.txt").c_str(), ltail.data(), ltail.size());
 
     // Package into %LOCALAPPDATA%\SteelTemple\Sanctum\diagnostics\<port>-diag-YYYYMMDD-HHMMSS.zip
     std::string out_dir = local_dir() + "diagnostics";
@@ -277,7 +279,7 @@ std::string export_crash_diagnostics(int port_idx, const Install *in, const Last
 #endif
     char stamp[32];
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &lt);
-    std::string dst = out_dir + "\\" + std::string(p.id) + "-diag-" + stamp + ".zip";
+    std::string dst = out_dir + SANCTUM_SEP + std::string(p.id) + "-diag-" + stamp + ".zip";
 
     int files = 0;
     bool ok = zip_folder(stage, dst, &files);

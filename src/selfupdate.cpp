@@ -17,13 +17,23 @@
 #include "json.h"
 #include "net.h"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <cstdio>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace sanctum {
 
 static const char *kRepo = "STS78721/SteelTempleSanctum";
+#ifdef _WIN32
 static const char *kExe = "SteelTemple-Sanctum.exe";
+#else
+static const char *kExe = "SteelTemple-Sanctum";
+#endif
 
 static std::mutex g_lock;
 static std::atomic<int> g_state{UPD_IDLE};
@@ -87,14 +97,14 @@ static void fail(const std::string &why) {
 }
 
 static std::string find_exe(const std::string &dir, int depth) {
-    if (SDL_GetPathInfo((dir + "\\" + kExe).c_str(), nullptr)) return dir;
+    if (SDL_GetPathInfo((dir + SANCTUM_SEP + kExe).c_str(), nullptr)) return dir;
     if (depth <= 0) return {};
     int n = 0;
     char **f = SDL_GlobDirectory(dir.c_str(), "*", 0, &n);
     std::string found;
     for (int i = 0; f && i < n && found.empty(); ++i) {
         SDL_PathInfo pi;
-        std::string sub = dir + "\\" + f[i];
+        std::string sub = dir + SANCTUM_SEP + f[i];
         if (SDL_GetPathInfo(sub.c_str(), &pi) && pi.type == SDL_PATHTYPE_DIRECTORY) found = find_exe(sub, depth - 1);
     }
     SDL_free(f);
@@ -109,9 +119,13 @@ static void download() {
         std::lock_guard<std::mutex> l(g_lock);
         tag = g_tag, url = g_url, digest = g_digest, size = g_size;
     }
-    std::string dl = local_dir() + "downloads\\";
+    std::string dl = local_dir() + "downloads" SANCTUM_SEP;
     SDL_CreateDirectory(dl.c_str());
+#ifdef _WIN32
     std::string zip = dl + "SteelTemple-Sanctum-" + tag + ".zip";
+#else
+    std::string zip = dl + "SteelTemple-Sanctum-" + tag + "-x86_64.AppImage";
+#endif
     g_done = 0, g_total = size;
     std::string err = http_download(url, zip, size, [](long long d, long long t) { g_done = d, g_total = t; }, g_cancel);
     if (!err.empty()) { fail(err); return; }
@@ -120,6 +134,7 @@ static void download() {
         fail("the download did not match GitHub's checksum");
         return;
     }
+#ifdef _WIN32
     std::string stage = local_dir() + "sanctum-update";
     remove_tree(stage);
     SDL_CreateDirectory(stage.c_str());
@@ -128,6 +143,10 @@ static void download() {
     std::string root = find_exe(stage, 2);
     if (root.empty()) { fail("the release has no " + std::string(kExe)); return; }
     SDL_RemovePath(zip.c_str());
+#else
+    chmod(zip.c_str(), 0755);
+    std::string root = zip;
+#endif
     {
         std::lock_guard<std::mutex> l(g_lock);
         g_staged = root;
@@ -140,7 +159,7 @@ static int worker(void *p) {
     bool force = p != nullptr, only_download = (intptr_t)p == 2;
     if (only_download) { download(); g_busy = false; return 0; }
     g_state = UPD_CHECKING;
-    std::string dir = local_dir() + "releases\\";
+    std::string dir = local_dir() + "releases" SANCTUM_SEP;
     SDL_CreateDirectory(dir.c_str());
     std::string base = dir + "_sanctum";
     long long last = atoll(load(base + ".last").c_str()), now = (long long)time(nullptr);
@@ -177,7 +196,12 @@ static int worker(void *p) {
                 std::string n = a["name"].str();
                 std::string l;
                 for (char c : n) l += (char)SDL_tolower((unsigned char)c);
-                if (l.size() > 4 && l.compare(l.size() - 4, 4, ".zip") == 0 && l.find("sanctum") != std::string::npos) {
+#ifdef _WIN32
+                bool match = l.size() > 4 && l.compare(l.size() - 4, 4, ".zip") == 0 && l.find("sanctum") != std::string::npos;
+#else
+                bool match = l.size() > 9 && l.compare(l.size() - 9, 9, ".appimage") == 0 && l.find("sanctum") != std::string::npos;
+#endif
+                if (match) {
                     best_tag = tag, url = a["browser_download_url"].str(), digest = a["digest"].str();
                     size = (long long)a["size"].num();
                     break;
@@ -233,6 +257,7 @@ bool self_update_apply(bool restart) {
         std::lock_guard<std::mutex> l(g_lock);
         staged = g_staged;
     }
+#ifdef _WIN32
     std::string here = SDL_GetBasePath();
     if (!here.empty() && (here.back() == '\\' || here.back() == '/')) here.pop_back();
     // Windows lets a running program be renamed, so the overlay can replace Sanctum's own exe
@@ -252,6 +277,51 @@ bool self_update_apply(bool restart) {
         app().quit = true;
     }
     return true;
+#else
+    const char *appimg = getenv("APPIMAGE");
+    if (!appimg || !*appimg) {
+        fail("Self-update requires running the Sanctum AppImage. Download the latest AppImage from GitHub.");
+        return false;
+    }
+    std::string dst = appimg;
+    std::string tmp = dst + ".sanctum-new";
+    FILE *in = fopen(staged.c_str(), "rb");
+    FILE *out = in ? fopen(tmp.c_str(), "wb") : nullptr;
+    if (!in || !out) {
+        if (in) fclose(in);
+        if (out) fclose(out);
+        fail("Sanctum could not write to " + dst);
+        return false;
+    }
+    std::vector<char> buf(1 << 20);
+    bool ok = true;
+    size_t n;
+    while ((n = fread(buf.data(), 1, buf.size(), in)) > 0)
+        if (fwrite(buf.data(), 1, n, out) != n) { ok = false; break; }
+    fclose(in);
+    fclose(out);
+    if (!ok) {
+        SDL_RemovePath(tmp.c_str());
+        fail("Sanctum could not copy the updated AppImage");
+        return false;
+    }
+    chmod(tmp.c_str(), 0755);
+    if (rename(tmp.c_str(), dst.c_str()) != 0) {
+        SDL_RemovePath(tmp.c_str());
+        fail("Sanctum could not replace " + dst);
+        return false;
+    }
+    SDL_RemovePath(staged.c_str());
+    g_state = UPD_CURRENT;
+    sanctum_log("self-update: installed %s -> %s", self_update_tag().c_str(), dst.c_str());
+    if (restart) {
+        config_save();
+        const char *args[] = {dst.c_str(), nullptr};
+        if (SDL_Process *p = SDL_CreateProcess(args, false)) SDL_DestroyProcess(p);
+        app().quit = true;
+    }
+    return true;
+#endif
 }
 
 }  // namespace sanctum

@@ -262,11 +262,11 @@ bool sync_push_now(const Port &p, const Install &in, std::string &err_out) {
 
     std::string root = cfg().save_sync_dir;
     while (!root.empty() && (root.back() == '\\' || root.back() == '/')) root.pop_back();
-    std::string cdir = root + "\\" + p.id;
+    std::string cdir = root + SANCTUM_SEP + p.id;
     SDL_CreateDirectory(root.c_str());
     SDL_CreateDirectory(cdir.c_str());
 
-    std::string dst_zip = cdir + "\\latest.zip";
+    std::string dst_zip = cdir + SANCTUM_SEP "latest.zip";
     int written = 0;
     if (!zip_folder(sdir, dst_zip, &written) || written <= 0) {
         err_out = "Could not write cloud save snapshot";
@@ -281,9 +281,9 @@ bool sync_push_now(const Port &p, const Install &in, std::string &err_out) {
     meta += "host=" + host_name() + "\n";
     meta += "files=" + std::to_string(written) + "\n";
     meta += "bytes=" + std::to_string((long long)zpi.size) + "\n";
-    std::string mtmp = cdir + "\\meta.ini.tmp";
+    std::string mtmp = cdir + SANCTUM_SEP "meta.ini.tmp";
     if (SDL_SaveFile(mtmp.c_str(), meta.data(), meta.size()))
-        SDL_RenamePath(mtmp.c_str(), (cdir + "\\meta.ini").c_str());
+        SDL_RenamePath(mtmp.c_str(), (cdir + SANCTUM_SEP "meta.ini").c_str());
 
     save_sync_mark(p.id, ts);
     sync_invalidate(p.id);
@@ -295,20 +295,20 @@ bool sync_pull_now(const Port &p, const Install &in, std::string &err_out) {
     err_out.clear();
     if (cfg().save_sync_dir.empty()) { err_out = "No cloud sync folder configured"; return false; }
     std::string cdir = cloud_dir_for(p.id);
-    std::string src_zip = cdir + "\\latest.zip";
+    std::string src_zip = cdir + SANCTUM_SEP "latest.zip";
     if (!SDL_GetPathInfo(src_zip.c_str(), nullptr)) { err_out = "No cloud snapshot found"; return false; }
 
     std::string sdir = port_save_dir(p, in);
     if (sdir.empty()) {
         // Default save dir creation when pulling onto a fresh handheld install
-        sdir = (!strcmp(p.id, "mastersword")) ? (in.dir + "\\user\\save") : (in.dir + "\\saves");
+        sdir = (!strcmp(p.id, "mastersword")) ? (in.dir + SANCTUM_SEP "user" SANCTUM_SEP "save") : (in.dir + SANCTUM_SEP "saves");
         SDL_CreateDirectory(sdir.c_str());
     }
 
     // Conflict-safe: ALWAYS archive existing local saves before overwriting
     int lfiles = 0;
     if (folder_newest_mtime(sdir, &lfiles) > 0 && lfiles > 0) {
-        std::string bdir = config_dir() + "backups\\" + p.id;
+        std::string bdir = config_dir() + "backups" SANCTUM_SEP + p.id;
         SDL_CreateDirectory((config_dir() + "backups").c_str());
         SDL_CreateDirectory(bdir.c_str());
         time_t now = time(nullptr);
@@ -316,11 +316,11 @@ bool sync_pull_now(const Port &p, const Install &in, std::string &err_out) {
 #ifdef _WIN32
         localtime_s(&lt, &now);
 #else
-        localtime_r(&lt, &now);
+        localtime_r(&now, &lt);
 #endif
         char stamp[32];
         strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &lt);
-        zip_folder(sdir, bdir + "\\pre-sync-" + stamp + ".zip");
+        zip_folder(sdir, bdir + SANCTUM_SEP "pre-sync-" + stamp + ".zip");
     }
 
     std::string stage = local_dir() + "sync-stage";

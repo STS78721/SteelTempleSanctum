@@ -17,8 +17,8 @@
 
 namespace sanctum {
 
-static std::string cache_dir() { return local_dir() + "cache\\"; }
-static std::string thumbs_dir() { return cache_dir() + "thumbs\\"; }
+static std::string cache_dir() { return local_dir() + "cache" SANCTUM_SEP; }
+static std::string thumbs_dir() { return cache_dir() + "thumbs" SANCTUM_SEP; }
 static std::string sizes_path() { return cache_dir() + "sizes.ini"; }
 
 static uint64_t fnv1a64(const std::string &s, uint64_t seed = 14695981039346656037ULL) {

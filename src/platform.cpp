@@ -17,6 +17,14 @@
 #include <shobjidl.h>
 #include <tlhelp32.h>
 #include <wincodec.h>
+#else
+#include <cstdlib>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/utsname.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 namespace sanctum {
@@ -1153,21 +1161,293 @@ bool is_steam_running() {
     return cached;
 }
 
-#else
-bool shortcut_create_desktop() { return false; }
-bool shortcut_create_startmenu() { return false; }
-bool startup_is_enabled() { return false; }
-bool startup_set_enabled(bool) { return false; }
-bool recycle_path(const std::string &) { return false; }
-long long folder_size_bytes(const std::string &, int *file_count) { if (file_count) *file_count = 0; return 0; }
-std::string pick_open_file(SDL_Window *, const char *, const char *, const char *, bool) { return {}; }
-bool resolve_shortcut(const std::string &, ShortcutInfo &) { return false; }
-bool extract_shortcut_cover(const std::string &, const std::string &, int, const std::string &) { return false; }
-bool zip_folder(const std::string &, const std::string &, int *files_written) { if (files_written) *files_written = 0; return false; }
-const SystemDiag &system_diagnostics() { static SystemDiag d{"Unknown", "Unknown", "Unknown", "", 0}; return d; }
-std::vector<DriveInfo> list_drives() { return {}; }
-bool system_volume_get(int *, bool *) { return false; }
-bool system_volume_set(int, bool) { return false; }
+#else  // Linux / SteamOS native helpers
+
+static std::string linux_home() {
+    const char *h = getenv("HOME");
+    std::string s = (h && *h) ? std::string(h) : std::string(".");
+    while (s.size() > 1 && s.back() == '/') s.pop_back();
+    return s;
+}
+
+static std::string linux_self_exec() {
+    if (const char *ai = getenv("APPIMAGE"); ai && *ai) return ai;
+    char buf[2048]{};
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    return n > 0 ? std::string(buf, (size_t)n) : std::string("SteelTemple-Sanctum");
+}
+
+static std::string run_capture(const std::vector<std::string> &argv) {
+    if (argv.empty()) return {};
+    int fds[2];
+    if (pipe(fds) != 0) return {};
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(fds[0]);
+        dup2(fds[1], 1);
+        FILE *nul = fopen("/dev/null", "r+");
+        if (nul) { dup2(fileno(nul), 0); dup2(fileno(nul), 2); fclose(nul); }
+        close(fds[1]);
+        std::vector<char *> ca;
+        for (const auto &s : argv) ca.push_back(const_cast<char *>(s.c_str()));
+        ca.push_back(nullptr);
+        execvp(ca[0], ca.data());
+        _exit(127);
+    }
+    close(fds[1]);
+    std::string out;
+    char buf[512];
+    ssize_t got;
+    while ((got = read(fds[0], buf, sizeof buf)) > 0) out.append(buf, (size_t)got);
+    close(fds[0]);
+    if (pid > 0) { int st = 0; waitpid(pid, &st, 0); }
+    return out;
+}
+
+static bool write_desktop_entry(const std::string &path) {
+    std::string exe = linux_self_exec();
+    std::string icon = std::string(SDL_GetBasePath() ? SDL_GetBasePath() : "") + "assets/icon.png";
+    std::string body =
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=SteelTemple Sanctum\n"
+        "Comment=One home for every SteelTemple PC port\n"
+        "Exec=\"" + exe + "\"\n"
+        "Icon=" + icon + "\n"
+        "Terminal=false\n"
+        "Categories=Game;\n";
+    if (!SDL_SaveFile(path.c_str(), body.data(), body.size())) return false;
+    chmod(path.c_str(), 0755);
+    return true;
+}
+
+bool shortcut_create_desktop() {
+    std::string d = linux_home() + "/Desktop";
+    SDL_CreateDirectory(d.c_str());
+    return write_desktop_entry(d + "/SteelTemple-Sanctum.desktop");
+}
+
+bool shortcut_create_startmenu() {
+    std::string d = linux_home() + "/.local/share/applications";
+    SDL_CreateDirectory((linux_home() + "/.local").c_str());
+    SDL_CreateDirectory((linux_home() + "/.local/share").c_str());
+    SDL_CreateDirectory(d.c_str());
+    return write_desktop_entry(d + "/steeltemple-sanctum.desktop");
+}
+
+static std::string autostart_path() { return linux_home() + "/.config/autostart/steeltemple-sanctum.desktop"; }
+bool startup_is_enabled() { return SDL_GetPathInfo(autostart_path().c_str(), nullptr); }
+bool startup_set_enabled(bool on) {
+    if (!on) return SDL_RemovePath(autostart_path().c_str()) || !startup_is_enabled();
+    SDL_CreateDirectory((linux_home() + "/.config").c_str());
+    SDL_CreateDirectory((linux_home() + "/.config/autostart").c_str());
+    return write_desktop_entry(autostart_path());
+}
+
+bool recycle_path(const std::string &path) {
+    if (path.empty()) return false;
+    pid_t pid = fork();
+    if (pid == 0) {
+        FILE *nul = fopen("/dev/null", "r+");
+        if (nul) { dup2(fileno(nul), 0); dup2(fileno(nul), 1); dup2(fileno(nul), 2); fclose(nul); }
+        execlp("gio", "gio", "trash", path.c_str(), (char *)nullptr);
+        _exit(127);
+    }
+    if (pid > 0) {
+        int st = 0;
+        waitpid(pid, &st, 0);
+        if (WIFEXITED(st) && WEXITSTATUS(st) == 0) return true;
+    }
+    return SDL_RemovePath(path.c_str());
+}
+
+static long long folder_size_rec(const std::string &dir, int *fc, int depth) {
+    if (depth <= 0) return 0;
+    DIR *dp = opendir(dir.c_str());
+    if (!dp) return 0;
+    long long total = 0;
+    while (struct dirent *de = readdir(dp)) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        std::string full = dir + "/" + de->d_name;
+        struct stat st{};
+        if (lstat(full.c_str(), &st) != 0 || S_ISLNK(st.st_mode)) continue;
+        if (S_ISDIR(st.st_mode)) total += folder_size_rec(full, fc, depth - 1);
+        else if (S_ISREG(st.st_mode)) { total += (long long)st.st_size; if (fc) ++(*fc); }
+    }
+    closedir(dp);
+    return total;
+}
+
+long long folder_size_bytes(const std::string &dir, int *file_count) {
+    if (file_count) *file_count = 0;
+    return folder_size_rec(dir, file_count, 16);
+}
+
+std::string pick_open_file(SDL_Window *, const char *title, const char *, const char *, bool) {
+    std::string out = run_capture({"zenity", "--file-selection", "--title", title ? title : "Open file"});
+    if (out.empty()) out = run_capture({"kdialog", "--getopenfilename", linux_home(), "*"});
+    while (!out.empty() && (out.back() == '\r' || out.back() == '\n')) out.pop_back();
+    return out;
+}
+
+bool resolve_shortcut(const std::string &path, ShortcutInfo &out) {
+    size_t n = 0;
+    char *d = (char *)SDL_LoadFile(path.c_str(), &n);
+    if (!d) return false;
+    std::string all(d, n);
+    SDL_free(d);
+    size_t at = 0;
+    while (at < all.size()) {
+        size_t end = all.find('\n', at);
+        if (end == std::string::npos) end = all.size();
+        std::string line = all.substr(at, end - at);
+        at = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("Exec=", 0) == 0) {
+            std::string ex = line.substr(5);
+            if (!ex.empty() && ex[0] == '"') {
+                size_t q = ex.find('"', 1);
+                if (q != std::string::npos) {
+                    out.target = ex.substr(1, q - 1);
+                    if (q + 2 < ex.size()) out.args = ex.substr(q + 2);
+                }
+            } else {
+                size_t sp = ex.find(' ');
+                out.target = sp == std::string::npos ? ex : ex.substr(0, sp);
+                if (sp != std::string::npos) out.args = ex.substr(sp + 1);
+            }
+        } else if (line.rfind("Path=", 0) == 0) out.working_dir = line.substr(5);
+        else if (line.rfind("Icon=", 0) == 0) out.icon_path = line.substr(5);
+        else if (line.rfind("Comment=", 0) == 0) out.description = line.substr(8);
+    }
+    return !out.target.empty();
+}
+
+bool extract_shortcut_cover(const std::string &, const std::string &icon_path, int, const std::string &dst_png) {
+    if (icon_path.empty() || !SDL_GetPathInfo(icon_path.c_str(), nullptr)) return false;
+    size_t n = 0;
+    void *d = SDL_LoadFile(icon_path.c_str(), &n);
+    if (!d) return false;
+    bool ok = SDL_SaveFile(dst_png.c_str(), d, n);
+    SDL_free(d);
+    return ok;
+}
+
+bool zip_folder(const std::string &src_dir, const std::string &dst_zip, int *files_written) {
+    if (files_written) *files_written = 0;
+    int fc = 0;
+    folder_size_bytes(src_dir, &fc);
+    if (fc <= 0) return false;
+    pid_t pid = fork();
+    if (pid == 0) {
+        (void)chdir(src_dir.c_str());
+        FILE *nul = fopen("/dev/null", "r+");
+        if (nul) { dup2(fileno(nul), 0); dup2(fileno(nul), 1); dup2(fileno(nul), 2); fclose(nul); }
+        execlp("zip", "zip", "-r", "-q", dst_zip.c_str(), ".", (char *)nullptr);
+        _exit(127);
+    }
+    if (pid > 0) {
+        int st = 0;
+        waitpid(pid, &st, 0);
+        if (WIFEXITED(st) && WEXITSTATUS(st) == 0) {
+            if (files_written) *files_written = fc;
+            return true;
+        }
+    }
+    return false;
+}
+
+const SystemDiag &system_diagnostics() {
+    static SystemDiag d;
+    static bool init = false;
+    if (init) return d;
+    init = true;
+    d.os = "Linux";
+    d.cpu = "Unknown CPU";
+    d.gpu = "Linux GPU";
+    size_t n = 0;
+    if (char *osr = (char *)SDL_LoadFile("/etc/os-release", &n)) {
+        std::string s(osr, n);
+        SDL_free(osr);
+        size_t at = s.find("PRETTY_NAME=");
+        if (at != std::string::npos) {
+            size_t nl = s.find('\n', at);
+            std::string v = s.substr(at + 12, nl == std::string::npos ? std::string::npos : nl - at - 12);
+            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+            if (!v.empty()) d.os = v;
+        }
+    }
+    if (char *ci = (char *)SDL_LoadFile("/proc/cpuinfo", &n)) {
+        std::string s(ci, n);
+        SDL_free(ci);
+        size_t at = s.find("model name");
+        if (at != std::string::npos) {
+            size_t col = s.find(':', at), nl = s.find('\n', at);
+            if (col != std::string::npos) {
+                std::string v = s.substr(col + 1, nl == std::string::npos ? std::string::npos : nl - col - 1);
+                while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.erase(0, 1);
+                if (!v.empty()) d.cpu = v;
+            }
+        }
+    }
+    if (char *mi = (char *)SDL_LoadFile("/proc/meminfo", &n)) {
+        std::string s(mi, n);
+        SDL_free(mi);
+        size_t at = s.find("MemTotal:");
+        if (at != std::string::npos) {
+            long long kb = atoll(s.c_str() + at + 9);
+            d.ram_gb = (int)((kb + 524288) / 1048576);
+        }
+    }
+    return d;
+}
+
+std::vector<DriveInfo> list_drives() {
+    std::vector<DriveInfo> out;
+    auto add = [&](const std::string &path, const std::string &label, bool rem, char letter) {
+        struct statvfs sv{};
+        if (statvfs(path.c_str(), &sv) != 0) return;
+        DriveInfo di;
+        di.letter = letter;
+        di.label = label;
+        di.fs = "Linux";
+        di.total_bytes = (long long)sv.f_blocks * (long long)sv.f_frsize;
+        di.free_bytes = (long long)sv.f_bavail * (long long)sv.f_frsize;
+        di.removable = rem;
+        out.push_back(di);
+    };
+    add(linux_home(), "Home", false, '/');
+    if (DIR *dp = opendir("/run/media")) {
+        char ch = 'D';
+        while (struct dirent *de = readdir(dp)) {
+            if (de->d_name[0] == '.') continue;
+            add(std::string("/run/media/") + de->d_name, de->d_name, true, ch++);
+        }
+        closedir(dp);
+    }
+    return out;
+}
+
+bool system_volume_get(int *pct_out, bool *muted_out) {
+    std::string s = run_capture({"wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"});
+    if (s.rfind("Volume:", 0) == 0) {
+        float v = (float)atof(s.c_str() + 7);
+        if (pct_out) *pct_out = SDL_clamp((int)(v * 100.0f + 0.5f), 0, 100);
+        if (muted_out) *muted_out = s.find("MUTED") != std::string::npos;
+        return true;
+    }
+    return false;
+}
+
+bool system_volume_set(int pct, bool mute) {
+    pct = SDL_clamp(pct, 0, 100);
+    char vbuf[16];
+    SDL_snprintf(vbuf, sizeof vbuf, "%.2f", pct / 100.0f);
+    run_capture({"wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", vbuf});
+    run_capture({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", mute ? "1" : "0"});
+    return true;
+}
+
 std::vector<AudioOutput> system_audio_outputs() { return {}; }
 bool system_audio_output_set(const std::string &) { return false; }
 bool capture_screenshot_png(void *, const std::string &, int *, int *, bool) { return false; }
@@ -1177,7 +1457,29 @@ int display_current_refresh_rate(void *) { return 0; }
 bool display_refresh_override_push(void *, int) { return false; }
 void display_refresh_override_pop() {}
 void gamebar_override_set(bool) {}
-bool is_steam_running() { return false; }
+
+bool is_steam_running() {
+    static Uint64 last_check = 0;
+    static bool cached = false;
+    Uint64 now = SDL_GetTicks();
+    if (last_check && now - last_check < 10000) return cached;
+    last_check = now;
+    cached = false;
+    DIR *dp = opendir("/proc");
+    if (!dp) return false;
+    while (struct dirent *de = readdir(dp)) {
+        if (!SDL_isdigit((unsigned char)de->d_name[0])) continue;
+        size_t n = 0;
+        std::string p = std::string("/proc/") + de->d_name + "/comm";
+        if (char *d = (char *)SDL_LoadFile(p.c_str(), &n)) {
+            std::string nm(d, n);
+            SDL_free(d);
+            if (nm.rfind("steam", 0) == 0 || nm.rfind("gamescope", 0) == 0) { cached = true; break; }
+        }
+    }
+    closedir(dp);
+    return cached;
+}
 #endif
 
 }  // namespace sanctum

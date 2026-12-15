@@ -75,10 +75,10 @@ static void collect_dir(const std::string &dir, const std::string &source, std::
                         std::set<std::string> &seen, int depth) {
     if (dir.empty() || depth < 0) return;
     int n = 0;
-    char **names = SDL_GlobDirectory((dir + "\\").c_str(), "*", SDL_GLOB_CASEINSENSITIVE, &n);
+    char **names = SDL_GlobDirectory((dir + SANCTUM_SEP).c_str(), "*", SDL_GLOB_CASEINSENSITIVE, &n);
     for (int i = 0; names && i < n; ++i) {
         if (!names[i] || names[i][0] == '.' || names[i][0] == '$') continue;
-        std::string full = dir + "\\" + names[i];
+        std::string full = dir + SANCTUM_SEP + names[i];
         SDL_PathInfo pi{};
         if (!SDL_GetPathInfo(full.c_str(), &pi)) continue;
         if (pi.type == SDL_PATHTYPE_DIRECTORY) {
@@ -171,16 +171,16 @@ static void album_scan() {
         std::string own = local_dir() + "screenshots";
         if (SDL_GetPathInfo(own.c_str(), nullptr)) {
             for (const Port &p : ports())
-                collect_dir(own + "\\" + p.id, p.name, g_photos, seen, 1);
-            collect_dir(own + "\\sanctum", "Sanctum", g_photos, seen, 1);
+                collect_dir(own + SANCTUM_SEP + p.id, p.name, g_photos, seen, 1);
+            collect_dir(own + SANCTUM_SEP "sanctum", "Sanctum", g_photos, seen, 1);
             collect_dir(own, "Sanctum", g_photos, seen, 0);
         }
     }
     for (const Port &p : ports()) {
         const Install *in = p.best();
         if (!in) continue;
-        for (const char *sub : {"screenshots", "captures", "user\\screenshots"})
-            collect_dir(in->dir + "\\" + sub, p.name, g_photos, seen, 1);
+        for (const char *sub : {"screenshots", "captures", "user" SANCTUM_SEP "screenshots"})
+            collect_dir(in->dir + SANCTUM_SEP + sub, p.name, g_photos, seen, 1);
     }
     if (!cfg().screenshots_dir.empty())
         collect_dir(cfg().screenshots_dir, "Screenshots", g_photos, seen, 2);
@@ -213,7 +213,7 @@ std::string album_take_screenshot(void *target_hwnd, int port_idx, bool allow_pr
     std::string sub = "sanctum";
     if (port_idx >= 0 && port_idx < (int)ports().size()) sub = ports()[port_idx].id;
     std::string root = local_dir() + "screenshots";
-    std::string dir = root + "\\" + sub;
+    std::string dir = root + SANCTUM_SEP + sub;
     SDL_CreateDirectory(root.c_str());
     SDL_CreateDirectory(dir.c_str());
 
@@ -226,7 +226,7 @@ std::string album_take_screenshot(void *target_hwnd, int port_idx, bool allow_pr
 #endif
     char stamp[32];
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &lt);
-    std::string base = dir + "\\" + sub + "-" + stamp;
+    std::string base = dir + SANCTUM_SEP + sub + "-" + stamp;
     std::string dst = base + ".png";
     for (int k = 1; k < 20 && SDL_GetPathInfo(dst.c_str(), nullptr); ++k)
         dst = base + "-" + std::to_string(k) + ".png";

@@ -1196,33 +1196,47 @@ static void list_dir(const std::string &dir) {
                 while (!s.empty() && (s.back() == '\\' || s.back() == '/')) s.pop_back();
                 g_entries.push_back({pl.n, s, IC_FOLDER});
             }
+#ifdef _WIN32
         for (char d = 'A'; d <= 'Z'; ++d) {
             std::string root = std::string(1, d) + ":\\";
             if (SDL_GetPathInfo(root.c_str(), nullptr)) g_entries.push_back({std::string(1, d) + ":", std::string(1, d) + ":", IC_DRIVE});
         }
+#else
+        if (const char *h = getenv("HOME"); h && *h) g_entries.push_back({"Home", h, IC_FOLDER});
+        if (SDL_GetPathInfo("/run/media", nullptr)) g_entries.push_back({"Removable Drives (/run/media)", "/run/media", IC_DRIVE});
+        g_entries.push_back({"Root (/)", "/", IC_DRIVE});
+#endif
         g_pngs = 0;
         return;
     }
     int n = 0;
-    char **names = SDL_GlobDirectory((dir + "\\").c_str(), "*", 0, &n);
+    std::string base = (dir == "/") ? "/" : (dir + SANCTUM_SEP);
+    char **names = SDL_GlobDirectory(base.c_str(), "*", 0, &n);
     std::vector<std::string> dirs;
     for (int i = 0; names && i < n; ++i) {
         SDL_PathInfo info;
-        std::string full = dir + "\\" + names[i];
+        std::string full = (dir == "/") ? ("/" + std::string(names[i])) : (dir + SANCTUM_SEP + names[i]);
         if (names[i][0] != '.' && names[i][0] != '$' && SDL_GetPathInfo(full.c_str(), &info) && info.type == SDL_PATHTYPE_DIRECTORY)
             dirs.push_back(names[i]);
     }
     SDL_free(names);
     std::sort(dirs.begin(), dirs.end(), [](const std::string &a, const std::string &b) { return SDL_strcasecmp(a.c_str(), b.c_str()) < 0; });
-    for (auto &d : dirs) g_entries.push_back({d, dir + "\\" + d, IC_FOLDER});
+    for (auto &d : dirs) g_entries.push_back({d, (dir == "/") ? ("/" + d) : (dir + SANCTUM_SEP + d), IC_FOLDER});
     g_pngs = (g_for == FOLDER_COVERS || g_for == FOLDER_SCREENSHOTS) ? count_pngs(dir) : 0;
     g_port_match = g_for == FOLDER_ADD_PORT ? catalog_match_folder(dir) : std::string();
 }
 
 static std::string parent_of(const std::string &d) {
+#ifdef _WIN32
     size_t s = d.find_last_of("\\/");
     if (s == std::string::npos || d.size() <= 2) return "";
     return d.substr(0, s);
+#else
+    if (d.empty() || d == "/") return "";
+    size_t s = d.find_last_of('/');
+    if (s == std::string::npos) return "";
+    return s == 0 ? "/" : d.substr(0, s);
+#endif
 }
 
 void folder_open(const std::string &start, FolderFor what) {

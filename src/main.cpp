@@ -199,7 +199,7 @@ static void whatsnew_check() {
     g_whatsnew_from = cfg().last_seen_version;
     g_whatsnew_lines.clear();
     // Try reading highlights from cached _sanctum.json for the current release
-    std::string jpath = local_dir() + "releases\\_sanctum.json";
+    std::string jpath = local_dir() + "releases" SANCTUM_SEP "_sanctum.json";
     size_t n = 0;
     if (char *d = (char *)SDL_LoadFile(jpath.c_str(), &n)) {
         Json j;
@@ -272,7 +272,7 @@ static void handle_drop_file(const std::string &path) {
             if (ends_ci(".ico")) {
                 std::string cov_dir = local_dir() + "custom-covers";
                 SDL_CreateDirectory(cov_dir.c_str());
-                std::string dst_png = cov_dir + "\\" + ports()[pid].id + ".png";
+                std::string dst_png = cov_dir + SANCTUM_SEP + ports()[pid].id + ".png";
                 if (!extract_shortcut_cover(path, path, 0, dst_png)) {
                     sound_play(SFX_ERROR);
                     toast("Could not extract icon image");
@@ -320,7 +320,7 @@ int main(int argc, char **argv) {
     // the window's icon (the exe's own comes from assets/sanctum.rc)
     {
         int w, h, n;
-        std::string png = std::string(SDL_GetBasePath()) + "assets\\icon.png";
+        std::string png = std::string(SDL_GetBasePath()) + "assets" SANCTUM_SEP "icon.png";
         if (unsigned char *px = stbi_load(png.c_str(), &w, &h, &n, 4)) {
             if (SDL_Surface *s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_ABGR8888, px, w * 4)) {
                 SDL_SetWindowIcon(win, s);
@@ -338,7 +338,7 @@ int main(int argc, char **argv) {
     io.IniFilename = nullptr;
     io.LogFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;   // Sanctum owns cursor visibility (prevents ImGui re-showing it)
-    std::string font = std::string(SDL_GetBasePath()) + "assets\\fonts\\Roboto-Medium.ttf";
+    std::string font = std::string(SDL_GetBasePath()) + "assets" SANCTUM_SEP "fonts" SANCTUM_SEP "Roboto-Medium.ttf";
     ImFontConfig fc;
     fc.OversampleH = 2;
     static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2010, 0x2027, 0};   // Latin-1, dashes, quotes, "..."

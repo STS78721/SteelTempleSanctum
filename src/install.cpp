@@ -17,8 +17,18 @@
 #include "platform.h"
 #include "sound.h"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <cstdio>
+#include <cstring>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace sanctum {
 
@@ -46,17 +56,26 @@ static bool g_stepped_aside = false;
 std::string library_dir() {
     if (const char *t = getenv("SANCTUM_LIBRARY")) return t;   // tests: a throwaway folder
     if (!cfg().library_dir.empty()) return cfg().library_dir;
+#ifdef _WIN32
     const char *home = SDL_GetUserFolder(SDL_FOLDER_HOME);
     return std::string(home ? home : "C:\\") + "Games\\SteelTemple";
+#else
+    const char *home = getenv("HOME");
+    std::string h = (home && *home) ? std::string(home) : std::string(".");
+    if (!h.empty() && h.back() == '/') h.pop_back();
+    return h + "/Games/SteelTemple";
+#endif
 }
 
 // ---- file helpers (UTF-8 paths)
+#ifdef _WIN32
 static std::wstring W(const std::string &s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
     std::wstring w(n ? n - 1 : 0, L'\0');
     if (n) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, w.data(), n);
     return w;
 }
+#endif
 
 static bool is_dir(const std::string &p) {
     SDL_PathInfo i;
@@ -74,8 +93,10 @@ static std::vector<std::string> list(const std::string &dir) {
 
 void remove_tree(const std::string &p) {
     if (is_dir(p))
-        for (auto &n : list(p)) remove_tree(p + "\\" + n);
+        for (auto &n : list(p)) remove_tree(p + SANCTUM_SEP + n);
+#ifdef _WIN32
     SetFileAttributesW(W(p).c_str(), FILE_ATTRIBUTE_NORMAL);
+#endif
     SDL_RemovePath(p.c_str());
 }
 
@@ -84,8 +105,8 @@ static std::string find_root(const std::string &root, const Port &p, int depth) 
     if (port_files(p, root)) return root;
     if (depth <= 0) return {};
     for (auto &n : list(root))
-        if (is_dir(root + "\\" + n)) {
-            std::string r = find_root(root + "\\" + n, p, depth - 1);
+        if (is_dir(root + SANCTUM_SEP + n)) {
+            std::string r = find_root(root + SANCTUM_SEP + n, p, depth - 1);
             if (!r.empty()) return r;
         }
     return {};
@@ -98,12 +119,12 @@ static std::string find_setup_exe(const std::string &root, int depth) {
         for (char c : n) l += (char)SDL_tolower((unsigned char)c);
         if (l.size() > 4 && !l.compare(l.size() - 4, 4, ".exe") &&
             (l.find("setup") != std::string::npos || l.find("installer") != std::string::npos))
-            return root + "\\" + n;
+            return root + SANCTUM_SEP + n;
     }
     if (depth > 0)
         for (auto &n : list(root))
-            if (is_dir(root + "\\" + n)) {
-                std::string r = find_setup_exe(root + "\\" + n, depth - 1);
+            if (is_dir(root + SANCTUM_SEP + n)) {
+                std::string r = find_setup_exe(root + SANCTUM_SEP + n, depth - 1);
                 if (!r.empty()) return r;
             }
     return {};
@@ -111,17 +132,34 @@ static std::string find_setup_exe(const std::string &root, int depth) {
 
 static long long free_bytes(const std::string &dir) {
     std::string d = dir;
-    while (!d.empty() && !is_dir(d)) d = d.substr(0, d.find_last_of('\\') == std::string::npos ? 0 : d.find_last_of('\\'));
+    while (!d.empty() && !is_dir(d)) {
+        size_t sl = d.find_last_of("\\/");
+        if (sl == std::string::npos) { d.clear(); break; }
+        d = (sl == 0) ? d.substr(0, 1) : d.substr(0, sl);
+        if (d == "/") break;
+    }
+#ifdef _WIN32
     ULARGE_INTEGER avail;
     if (d.empty() || !GetDiskFreeSpaceExW(W(d).c_str(), &avail, nullptr, nullptr)) return -1;
     return (long long)avail.QuadPart;
+#else
+    struct statvfs sv{};
+    if (d.empty() || statvfs(d.c_str(), &sv) != 0) return -1;
+    return (long long)sv.f_bavail * (long long)sv.f_frsize;
+#endif
 }
 
 static void make_dirs(const std::string &p) {
+#ifdef _WIN32
     for (size_t i = 3; i <= p.size(); ++i)
-        if (i == p.size() || p[i] == '\\') SDL_CreateDirectory(p.substr(0, i).c_str());
+        if (i == p.size() || p[i] == '\\' || p[i] == '/') SDL_CreateDirectory(p.substr(0, i).c_str());
+#else
+    for (size_t i = 1; i <= p.size(); ++i)
+        if (i == p.size() || p[i] == '/') SDL_CreateDirectory(p.substr(0, i).c_str());
+#endif
 }
 
+#ifdef _WIN32
 static std::wstring quote_arg_w(const std::wstring &s) {
     if (!s.empty() && s.find_first_of(L" \t\"") == std::wstring::npos) return s;
     std::wstring out = L"\"";
@@ -187,15 +225,99 @@ static int run_hidden_wait(const std::vector<std::string> &argv, const std::stri
     if (job) CloseHandle(job);
     return killed ? -2 : (int)code;
 }
+#else
+static int run_hidden_wait(const std::vector<std::string> &argv, const std::string &cwd,
+                           const std::atomic<bool> &cancel) {
+    if (argv.empty()) return -1;
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        setsid();
+        if (!cwd.empty()) (void)chdir(cwd.c_str());
+        FILE *nul = fopen("/dev/null", "r+");
+        if (nul) {
+            dup2(fileno(nul), 0);
+            dup2(fileno(nul), 1);
+            dup2(fileno(nul), 2);
+            fclose(nul);
+        }
+        std::vector<char *> cargv;
+        for (const auto &s : argv) cargv.push_back(const_cast<char *>(s.c_str()));
+        cargv.push_back(nullptr);
+        execvp(cargv[0], cargv.data());
+        _exit(127);
+    }
+    int status = 0;
+    for (;;) {
+        pid_t r = waitpid(pid, &status, WNOHANG);
+        if (r == pid) break;
+        if (r < 0) return -1;
+        if (cancel) {
+            kill(-pid, SIGKILL);
+            waitpid(pid, &status, 0);
+            return -2;
+        }
+        SDL_Delay(50);
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+#endif
 
-// Windows' own tar (bsdtar) unpacks zips headlessly; returns "" or why
+// Unpacks archives headlessly; returns "" or why
 std::string unzip(const std::string &zip, const std::string &to, const std::atomic<bool> &cancel) {
+#ifdef _WIN32
     const char *sys = getenv("SystemRoot");
     std::string tar = std::string(sys ? sys : "C:\\Windows") + "\\System32\\tar.exe";
     int code = run_hidden_wait({tar, "-xf", zip, "-C", to}, {}, cancel);
     if (code == -2) return "cancelled";
     if (code == -1) return "cannot run tar";
     return code == 0 ? std::string() : "the package could not be unpacked (tar " + std::to_string(code) + ")";
+#else
+    std::string lo = zip;
+    for (char &c : lo) c = (char)SDL_tolower((unsigned char)c);
+    int code = -1;
+    if (lo.size() > 4 && lo.compare(lo.size() - 4, 4, ".zip") == 0)
+        code = run_hidden_wait({"unzip", "-o", "-q", zip, "-d", to}, {}, cancel);
+    if (code == -1 || code == 127)
+        code = run_hidden_wait({"tar", "-xf", zip, "-C", to}, {}, cancel);
+    if (code == -2) return "cancelled";
+    if (code == -1 || code == 127) return "cannot run unzip or tar";
+    return code == 0 ? std::string() : "the package could not be unpacked (exit " + std::to_string(code) + ")";
+#endif
+}
+
+static bool copy_file_overwrite(const std::string &src, const std::string &dst) {
+#ifdef _WIN32
+    return CopyFileW(W(src).c_str(), W(dst).c_str(), FALSE) != 0;
+#else
+    FILE *in = fopen(src.c_str(), "rb");
+    if (!in) return false;
+    FILE *out = fopen(dst.c_str(), "wb");
+    if (!out) { fclose(in); return false; }
+    std::vector<char> buf(1 << 20);
+    bool ok = true;
+    size_t n;
+    while ((n = fread(buf.data(), 1, buf.size(), in)) > 0)
+        if (fwrite(buf.data(), 1, n, out) != n) { ok = false; break; }
+    fclose(in);
+    fclose(out);
+    struct stat st{};
+    if (ok && stat(src.c_str(), &st) == 0) chmod(dst.c_str(), st.st_mode & 0777);
+    return ok;
+#endif
+}
+
+static bool move_replace(const std::string &from, const std::string &to, bool allow_copy) {
+#ifdef _WIN32
+    return MoveFileExW(W(from).c_str(), W(to).c_str(),
+                       MOVEFILE_REPLACE_EXISTING | (allow_copy ? MOVEFILE_COPY_ALLOWED : 0)) != 0;
+#else
+    if (rename(from.c_str(), to.c_str()) == 0) return true;
+    if (!allow_copy) return false;
+    if (!copy_file_overwrite(from, to)) return false;
+    SDL_RemovePath(from.c_str());
+    return true;
+#endif
 }
 
 // Lays the files of src over dst. Each replaced file is first renamed <name>.old; on any failure everything done is
@@ -209,23 +331,23 @@ std::string overlay(const std::string &src, const std::string &dst) {
     while (!stack.empty()) {
         std::string rel = stack.back();
         stack.pop_back();
-        std::string from = rel.empty() ? src : src + "\\" + rel;
+        std::string from = rel.empty() ? src : src + SANCTUM_SEP + rel;
         for (auto &n : list(from)) {
-            std::string r = rel.empty() ? n : rel + "\\" + n;
-            if (is_dir(src + "\\" + r)) stack.push_back(r);
-            else files.push_back({src + "\\" + r, dst + "\\" + r});
+            std::string r = rel.empty() ? n : rel + SANCTUM_SEP + n;
+            if (is_dir(src + SANCTUM_SEP + r)) stack.push_back(r);
+            else files.push_back({src + SANCTUM_SEP + r, dst + SANCTUM_SEP + r});
         }
     }
     for (auto &f : files) {
-        std::string dir = f.second.substr(0, f.second.find_last_of('\\'));
-        make_dirs(dir);
+        size_t sl = f.second.find_last_of("\\/");
+        if (sl != std::string::npos) make_dirs(f.second.substr(0, sl));
         bool had = SDL_GetPathInfo(f.second.c_str(), nullptr);
-        if (had && !MoveFileExW(W(f.second).c_str(), W(f.second + ".old").c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        if (had && !move_replace(f.second, f.second + ".old", false)) {
             why = "a file is in use: " + f.second.substr(dst.size() + 1);
             break;
         }
-        if (!MoveFileExW(W(f.first).c_str(), W(f.second).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) {
-            if (had) MoveFileExW(W(f.second + ".old").c_str(), W(f.second).c_str(), MOVEFILE_REPLACE_EXISTING);
+        if (!move_replace(f.first, f.second, true)) {
+            if (had) move_replace(f.second + ".old", f.second, false);
             why = "cannot write " + f.second.substr(dst.size() + 1);
             break;
         }
@@ -233,13 +355,13 @@ std::string overlay(const std::string &src, const std::string &dst) {
     }
     if (!why.empty()) {   // put everything back as it was
         for (auto it = done.rbegin(); it != done.rend(); ++it) {
-            if (it->had_old) MoveFileExW(W(it->to + ".old").c_str(), W(it->to).c_str(), MOVEFILE_REPLACE_EXISTING);
-            else DeleteFileW(W(it->to).c_str());
+            if (it->had_old) move_replace(it->to + ".old", it->to, false);
+            else SDL_RemovePath(it->to.c_str());
         }
         return why;
     }
     for (auto &d : done)
-        if (d.had_old) DeleteFileW(W(d.to + ".old").c_str());
+        if (d.had_old) SDL_RemovePath((d.to + ".old").c_str());
     return {};
 }
 
@@ -251,10 +373,6 @@ static std::string read_text_file(const std::string &path) {
     return s;
 }
 
-static bool copy_file_overwrite(const std::string &src, const std::string &dst) {
-    return CopyFileW(W(src).c_str(), W(dst).c_str(), FALSE) != 0;
-}
-
 // Rolling automatic save backup right before applying any port Update.zip (keeps last 5 auto snapshots).
 static bool auto_backup_saves(const Port &port, const std::string &dest) {
     if (demo_mode() || !port.id) return false;
@@ -263,15 +381,19 @@ static bool auto_backup_saves(const Port &port, const std::string &dest) {
     std::string sdir = port_save_dir(port, probe);
     if (sdir.empty()) return false;
     std::string bbase = config_dir() + "backups";
-    std::string bdir = bbase + "\\" + port.id;
+    std::string bdir = bbase + SANCTUM_SEP + port.id;
     SDL_CreateDirectory(bbase.c_str());
     SDL_CreateDirectory(bdir.c_str());
     time_t now = time(nullptr);
     struct tm lt{};
+#ifdef _WIN32
     localtime_s(&lt, &now);
+#else
+    localtime_r(&now, &lt);
+#endif
     char stamp[32];
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &lt);
-    std::string dst = bdir + "\\auto-pre-update-" + stamp + ".zip";
+    std::string dst = bdir + SANCTUM_SEP "auto-pre-update-" + stamp + ".zip";
     int files = 0;
     if (!zip_folder(sdir, dst, &files) || files <= 0) {
         SDL_RemovePath(dst.c_str());
@@ -284,13 +406,14 @@ static bool auto_backup_saves(const Port &port, const std::string &dest) {
             autos.push_back(n);
     std::sort(autos.begin(), autos.end());
     while (autos.size() > 5) {
-        SDL_RemovePath((bdir + "\\" + autos.front()).c_str());
+        SDL_RemovePath((bdir + SANCTUM_SEP + autos.front()).c_str());
         autos.erase(autos.begin());
     }
     sanctum_log("install: auto-backed up %d save files to %s", files, dst.c_str());
     return true;
 }
 
+#ifdef _WIN32
 static std::string extract_c_string(const std::string &src, const char *sym) {
     size_t at = src.find(sym);
     if (at == std::string::npos) return {};
@@ -431,6 +554,9 @@ static bool try_auto_relink(const Port &port, const std::string &dest, const std
     sanctum_log("relink: %s -> %s succeeded", port.id, exe_dst.c_str());
     return true;
 }
+#else
+static bool try_auto_relink(const Port &, const std::string &, const std::atomic<bool> &) { return false; }
+#endif
 
 static void set_phase(Job &j, int ph, const std::string &err = {}) {
     std::lock_guard<std::mutex> l(g_lock);
@@ -441,7 +567,7 @@ static void set_phase(Job &j, int ph, const std::string &err = {}) {
 
 static void run(Job &j) {
     const Port &port = ports()[j.v.port];
-    std::string dl_dir = local_dir() + "downloads\\";
+    std::string dl_dir = local_dir() + "downloads" SANCTUM_SEP;
     SDL_CreateDirectory(dl_dir.c_str());
     std::string file = dl_dir + j.asset.name;
 
@@ -512,11 +638,47 @@ static void run(Job &j) {
         return;
     }
 
+    // ---- Linux AppImage direct installation / in-place update
+    bool is_appimage = file.size() > 9 && !SDL_strcasecmp(file.c_str() + file.size() - 9, ".appimage");
+    if (is_appimage) {
+        set_phase(j, PH_INSTALL);
+        std::string lib = library_dir();
+        make_dirs(lib);
+        std::string dest = (j.v.kind == JOB_UPDATE && !j.v.dest.empty()) ? j.v.dest : (lib + SANCTUM_SEP + port.name);
+        make_dirs(dest);
+        bool backed_up_saves = (j.v.kind == JOB_UPDATE) ? auto_backup_saves(port, dest) : false;
+        // Remove older AppImages for this port inside dest before placing the new one
+        for (const std::string &f : list(dest)) {
+            if (f.size() > 9 && !SDL_strcasecmp(f.c_str() + f.size() - 9, ".appimage"))
+                SDL_RemovePath((dest + SANCTUM_SEP + f).c_str());
+        }
+        std::string dst_app = dest + SANCTUM_SEP + j.asset.name;
+        if (!move_replace(file, dst_app, true)) {
+            set_phase(j, PH_FAILED, "cannot install AppImage into " + dest);
+            return;
+        }
+#ifndef _WIN32
+        chmod(dst_app.c_str(), 0755);
+#endif
+        if (!j.rel.tag.empty()) {
+            std::string sv = j.rel.tag + "\n";
+            std::string sp = dest + SANCTUM_SEP ".sanctum-version";
+            std::string stmp = sp + ".tmp";
+            if (SDL_SaveFile(stmp.c_str(), sv.data(), sv.size())) SDL_RenamePath(stmp.c_str(), sp.c_str());
+        }
+        std::lock_guard<std::mutex> l(g_lock);
+        g_finished.push_back({j.v.port, j.v.kind, dest, j.rel.tag, false, backed_up_saves});
+        j.v.dest = dest;
+        j.v.backed_up_saves = backed_up_saves;
+        j.v.phase = PH_DONE;
+        return;
+    }
+
     // ---- unpack beside the library (same drive: the final move is instant)
     set_phase(j, PH_INSTALL);
     std::string lib = library_dir();
     make_dirs(lib);
-    std::string stage = lib + "\\.sanctum-" + port.id + "-" + std::to_string(j.v.id);
+    std::string stage = lib + SANCTUM_SEP ".sanctum-" + port.id + "-" + std::to_string(j.v.id);
     remove_tree(stage);
     SDL_CreateDirectory(stage.c_str());
     err = unzip(file, stage, j.cancel);
@@ -527,7 +689,7 @@ static void run(Job &j) {
         root = stage;
         for (int depth = 0; depth < 2; ++depth) {
             auto entries = list(root);
-            if (entries.size() == 1 && is_dir(root + "\\" + entries[0])) root += "\\" + entries[0];
+            if (entries.size() == 1 && is_dir(root + SANCTUM_SEP + entries[0])) root += std::string(SANCTUM_SEP) + entries[0];
             else break;
         }
     }
@@ -540,10 +702,10 @@ static void run(Job &j) {
         backed_up_saves = auto_backup_saves(port, dest);
         err = overlay(root, dest);
     } else {
-        dest = lib + "\\" + port.name;
-        for (int n = 2; SDL_GetPathInfo(dest.c_str(), nullptr); ++n) dest = lib + "\\" + port.name + " (" + std::to_string(n) + ")";
+        dest = lib + SANCTUM_SEP + port.name;
+        for (int n = 2; SDL_GetPathInfo(dest.c_str(), nullptr); ++n) dest = lib + SANCTUM_SEP + port.name + " (" + std::to_string(n) + ")";
         if (find_root(stage, port, 3).empty()) err = "this package does not look like " + std::string(port.name);
-        else if (!MoveFileExW(W(root).c_str(), W(dest).c_str(), 0)) err = overlay(root, dest);   // a move across drives: copy
+        else if (!move_replace(root, dest, false)) err = overlay(root, dest);   // a move across drives: copy
     }
     remove_tree(stage);
     if (!err.empty()) { set_phase(j, PH_FAILED, err); return; }
@@ -553,9 +715,9 @@ static void run(Job &j) {
     if (j.v.kind == JOB_UPDATE && port.launcher && port.exe) {
         std::string stem = port.exe;
         if (size_t dot = stem.rfind('.'); dot != std::string::npos) stem.resize(dot);
-        if (SDL_GetPathInfo((dest + "\\runtime\\lib" + stem + "rt.a").c_str(), nullptr) &&
-            SDL_GetPathInfo((dest + "\\" + port.exe).c_str(), nullptr) &&
-            is_dir(dest + "\\work\\generated")) {
+        if (SDL_GetPathInfo((dest + SANCTUM_SEP "runtime" SANCTUM_SEP "lib" + stem + "rt.a").c_str(), nullptr) &&
+            SDL_GetPathInfo((dest + SANCTUM_SEP + port.exe).c_str(), nullptr) &&
+            is_dir(dest + SANCTUM_SEP "work" SANCTUM_SEP "generated")) {
             set_phase(j, PH_RELINK);
             relinked = try_auto_relink(port, dest, j.cancel);
         }
@@ -564,7 +726,7 @@ static void run(Job &j) {
     // Write authoritative .sanctum-version stamp AFTER relink so hotfix/no-VERSION/un-relinked updates never loop
     if (!j.rel.tag.empty()) {
         std::string sv = j.rel.tag + "\n";
-        std::string sp = dest + "\\.sanctum-version";
+        std::string sp = dest + SANCTUM_SEP ".sanctum-version";
         std::string stmp = sp + ".tmp";
         if (SDL_SaveFile(stmp.c_str(), sv.data(), sv.size())) SDL_RenamePath(stmp.c_str(), sp.c_str());
     }
@@ -647,6 +809,7 @@ bool install_queued(int port) {
 }
 
 static void registry_version_if_matches(const char *key, const std::string &dir, const std::string &tag) {
+#ifdef _WIN32
     if (!key || !*key || tag.empty()) return;
     std::wstring sub = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + W(key);
     wchar_t loc[1024]{};
@@ -660,6 +823,9 @@ static void registry_version_if_matches(const char *key, const std::string &dir,
     if (_wcsicmp(wl.c_str(), wd.c_str()) != 0) return;
     std::wstring v = W(tag);
     RegSetKeyValueW(HKEY_CURRENT_USER, sub.c_str(), L"DisplayVersion", REG_SZ, v.c_str(), (DWORD)((v.size() + 1) * sizeof(wchar_t)));
+#else
+    (void)key; (void)dir; (void)tag;
+#endif
 }
 
 void install_poll(SDL_Window *w) {

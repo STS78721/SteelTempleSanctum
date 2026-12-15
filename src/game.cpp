@@ -647,15 +647,19 @@ void game_frame() {
             if (demo_mode()) { sound_play(SFX_ERROR); toast("Demo mode: saves unchanged"); break; }
             if (running) { sound_play(SFX_ERROR); toast("Close the game before backing up saves"); break; }
             if (f_save_dir.empty()) { sound_play(SFX_ERROR); toast("No save folder found yet"); break; }
-            std::string bdir = config_dir() + "backups\\" + port.id;
+            std::string bdir = config_dir() + "backups" SANCTUM_SEP + port.id;
             SDL_CreateDirectory((config_dir() + "backups").c_str());
             SDL_CreateDirectory(bdir.c_str());
             time_t now = time(nullptr);
             struct tm lt{};
+#ifdef _WIN32
             localtime_s(&lt, &now);
+#else
+            localtime_r(&now, &lt);
+#endif
             char stamp[32];
             strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &lt);
-            std::string dst = bdir + "\\save-" + stamp + ".zip";
+            std::string dst = bdir + SANCTUM_SEP "save-" + stamp + ".zip";
             int files = 0;
             if (zip_folder(f_save_dir, dst, &files)) {
                 sound_play(SFX_TOGGLE_ON);
@@ -673,8 +677,8 @@ void game_frame() {
             if (a.now - g_restore_save_armed < 4.0) {
                 g_restore_save_armed = -10;
                 // Safety pre-backup before restoring
-                std::string bdir = config_dir() + "backups\\" + port.id;
-                zip_folder(f_save_dir, bdir + "\\pre-restore.zip");
+                std::string bdir = config_dir() + "backups" SANCTUM_SEP + port.id;
+                zip_folder(f_save_dir, bdir + SANCTUM_SEP "pre-restore.zip");
                 std::string stage = local_dir() + "save-restore";
                 remove_tree(stage);
                 SDL_CreateDirectory(stage.c_str());

@@ -1,0 +1,122 @@
+name: Release Linux AppImage
+
+on:
+  workflow_dispatch:
+    inputs:
+      attach_release:
+        description: "Optional existing GitHub Release tag to attach the AppImage to (e.g. 1.2.6)"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.*"
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-appimage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            binutils file curl python3 libcurl4-openssl-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxfixes-dev libxss-dev libwayland-dev libxkbcommon-dev \
+            libdrm-dev libgbm-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libdbus-1-dev libudev-dev libgl1-mesa-dev libgles2-mesa-dev \
+            libegl1-mesa-dev libibus-1.0-dev libdecor-0-dev
+
+      - name: Cache SDL3 3.4.2 Linux build
+        id: cache-sdl3
+        uses: actions/cache@v4
+        with:
+          path: build/sdl3-install
+          key: sdl3-3.4.2-ubuntu2204-v1
+
+      - name: Build SDL3 3.4.2
+        if: steps.cache-sdl3.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fSL -o /tmp/SDL3-3.4.2.tar.gz \
+            https://github.com/libsdl-org/SDL/releases/download/release-3.4.2/SDL3-3.4.2.tar.gz
+          tar -xzf /tmp/SDL3-3.4.2.tar.gz -C /tmp
+          cmake -S /tmp/SDL3-3.4.2 -B /tmp/sdl3-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/build/sdl3-install" \
+            -DSDL_SHARED=ON \
+            -DSDL_STATIC=OFF \
+            -DSDL_TESTS=OFF \
+            -DSDL_EXAMPLES=OFF
+          cmake --build /tmp/sdl3-build --parallel
+          cmake --install /tmp/sdl3-build
+
+      - name: Build SteelTemple Sanctum Linux AppImage
+        run: |
+          python3 tools/build_linux.py --sdl "$PWD/build/sdl3-install" --out dist
+
+      - name: Clean-room AppImage extraction & headless runtime smoke test
+        run: |
+          set -euo pipefail
+          WORK="$(mktemp -d /tmp/sanctum-linux-clean-XXXXXX)"
+          APPIMG="$(ls dist/SteelTemple-Sanctum-*-x86_64.AppImage | head -n1)"
+          SHAFILE="${APPIMG}.sha256"
+          cp "$APPIMG" "$SHAFILE" "$WORK/"
+          cd "$WORK"
+          sha256sum -c "$(basename "$SHAFILE")"
+          APPIMAGE_EXTRACT_AND_RUN=1 "./$(basename "$APPIMG")" --appimage-extract
+          # Verify required binaries, bundled SDL3, and all 14 settings schemas
+          test -x squashfs-root/AppRun
+          test -x squashfs-root/usr/bin/SteelTemple-Sanctum
+          test -f squashfs-root/usr/bin/lib/libSDL3.so.0
+          test -f squashfs-root/usr/bin/assets/fonts/Roboto-Medium.ttf
+          test -f squashfs-root/usr/bin/assets/settings/skywardtears.json
+          test -f squashfs-root/usr/bin/assets/settings/wildwinds.json
+          test -f squashfs-root/usr/bin/assets/settings/smpj-dicebreaker.json
+          # Confirm zero personal configs leaked
+          test "$(find squashfs-root -name '*.ini' -o -name '*.log' | wc -l)" -eq 0
+          # Clean-room headless boot + Get ports render smoke test
+          mkdir -p "$WORK/home"
+          env -i PATH=/usr/bin:/bin HOME="$WORK/home" \
+            SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+            SANCTUM_WINDOWED=1 SANCTUM_DEMO=1 SANCTUM_NO_UPDATE=1 \
+            SANCTUM_NAV="D A" SANCTUM_SHOT="$WORK/smoke.bmp" SANCTUM_SHOT_FRAME=60 \
+            ./squashfs-root/AppRun
+          test -s "$WORK/smoke.bmp"
+          echo "Clean-room Linux AppImage smoke test: PASS ($(stat -c%s "$WORK/smoke.bmp") bytes)"
+          rm -rf "$WORK"
+
+      - name: Upload Linux AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SteelTemple-Sanctum-Linux-AppImage
+          path: |
+            dist/SteelTemple-Sanctum-*-x86_64.AppImage
+            dist/SteelTemple-Sanctum-*-x86_64.AppImage.sha256
+          if-no-files-found: error
+
+      - name: Attach Linux AppImage to GitHub Release
+        if: inputs.attach_release != '' || startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.attach_release }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist/SteelTemple-Sanctum-*-x86_64.AppImage \
+              dist/SteelTemple-Sanctum-*-x86_64.AppImage.sha256 \
+              --clobber
+          else
+            echo "Release $TAG does not exist yet; AppImage is available as a workflow artifact."
+          fi

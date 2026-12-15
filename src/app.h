@@ -12,6 +12,29 @@
 
 namespace sanctum {
 
+#ifdef _WIN32
+#define SANCTUM_SEP "\\"
+#define SANCTUM_SEP_C '\\'
+#else
+#define SANCTUM_SEP "/"
+#define SANCTUM_SEP_C '/'
+#endif
+
+inline std::string pnorm(std::string s) {
+#ifndef _WIN32
+    for (char &c : s) if (c == '\\') c = '/';
+#endif
+    return s;
+}
+
+inline std::string pjoin(const std::string &a, const std::string &b) {
+    if (a.empty()) return pnorm(b);
+    if (b.empty()) return pnorm(a);
+    std::string aa = pnorm(a), bb = pnorm(b);
+    if (aa.back() == '\\' || aa.back() == '/') return aa + bb;
+    return aa + SANCTUM_SEP + bb;
+}
+
 // ---- input: every device becomes these
 enum Nav { NAV_NONE, NAV_LEFT, NAV_RIGHT, NAV_UP, NAV_DOWN, NAV_A, NAV_B, NAV_X, NAV_Y, NAV_L, NAV_R, NAV_PLUS, NAV_MINUS, NAV_HOME };
 

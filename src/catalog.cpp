@@ -21,25 +21,28 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <dirent.h>
+#include <sys/stat.h>
 #endif
 
 namespace sanctum {
 
 static std::vector<Port> g_ports = {
-    {"mkw-thwomp", "Mario Kart World", "MKW-THWOMP", "STS78721/MKW-THWOMP", "0.2.3e", "204 MB", "mariokartworld", "MKW",
+    {"mkw-thwomp", "Mario Kart World", "MKW-THWOMP", "STS78721/MKW-THWOMP", "0.3.5", "187 MB", "mariokartworld", "MKW",
      "mkw.exe", "mkwgame.id", nullptr, "MKW-THWOMP", {IM_COL32(232, 36, 48, 255), IM_COL32(90, 12, 18, 255)}},
-    {"mastersword", "The Legend of Zelda: Ocarina of Time", "MasterSword", "STS78721/OOT-MASTERSWORD", "0.2.4", "176 MB",
-     "ocarinaoftime", "OoT", "mastersword.exe", nullptr, "MasterSwordLauncher.exe", nullptr,
+    {"mastersword", "The Legend of Zelda: Ocarina of Time", "MasterSword", "STS78721/OOT-MASTERSWORD", "0.3.0", "108 MB",
+     "ocarinaoftime", "OoT", "mastersword.exe", nullptr, "MasterSwordLauncher.exe", "MasterSword",
      {IM_COL32(47, 158, 90, 255), IM_COL32(122, 90, 18, 255)}},
     {"totk", "The Legend of Zelda: Tears of the Kingdom", "TotK SteelTempleBuild", "STS78721/totk-pc-recomp-SteelTempleBuild",
      "Beta-6.3", "97 MB", "tearsofthekingdom", "TotK", "totk.exe", nullptr, "TotKLauncher.exe", nullptr,
      {IM_COL32(31, 143, 134, 255), IM_COL32(59, 42, 16, 255)}},
-    {"slowseparation", "Fast Fusion", "SlowSeparation", "STS78721/SlowSeparation", "Alpha-0.1.2d", "158 MB", "fastfusion",
+    {"slowseparation", "Fast Fusion", "SlowSeparation", "STS78721/SlowSeparation", "0.3.0", "255 MB", "fastfusion",
      "FF", "ff.exe", nullptr, "FFLauncher.exe", "FF-SlowSeparation",
      {IM_COL32(255, 46, 136, 255), IM_COL32(15, 13, 34, 255)}},
-    {"shadowracket", "Mario Tennis Fever", "ShadowRacket", "STS78721/MTF-ShadowRacket", "Alpha-0.1.4", "158 MB",
+    {"shadowracket", "Mario Tennis Fever", "ShadowRacket", "STS78721/MTF-ShadowRacket", "v0.4.0", "256 MB",
      "mariotennisfever", "MTF", "mtf.exe", nullptr, "MTFLauncher.exe", "MTF-ShadowRacket",
-     {IM_COL32(204, 242, 42, 255), IM_COL32(18, 36, 24, 255)}},
+     {IM_COL32(168, 240, 58, 255), IM_COL32(11, 27, 21, 255)}},
     {"dkb-bananas", "Donkey Kong Bananza", "dkb-BANANAS", "STS78721/dkb-BANANAS", "0.3.0", "101 MB",
      "donkeykongbananza", "DKB", "dkb.exe", nullptr, "DKBLauncher.exe", "DKB",
      {IM_COL32(255, 212, 38, 255), IM_COL32(14, 10, 18, 255)}},
@@ -47,7 +50,7 @@ static std::vector<Port> g_ports = {
     {"wonderbloom", "Super Mario Bros. Wonder", "WonderBloom", "STS78721/SMBWONDERBLOOM", "0.2.1", "143 MB",
      "supermariobroswonder", "SMBW", "smbw.exe", nullptr, nullptr, nullptr,
      {IM_COL32(156, 72, 232, 255), IM_COL32(38, 16, 72, 255)}},
-    {"yatmb", "Yoshi and the Mysterious Book", "YATMB", "STS78721/YATMB", "0.3.2", "103 MB",
+    {"yatmb", "Yoshi and the Mysterious Book", "YATMB", "STS78721/YATMB", "0.6.0", "259 MB",
      "yoshiandthemysteriousbook", "YATMB", "yatmb.exe", nullptr, "YATMBLauncher.exe", "YATMB",
      {IM_COL32(96, 226, 68, 255), IM_COL32(14, 38, 22, 255)}},
     {"orbit", "Orbitals", "ORBIT", "STS78721/ORBIT", "0.3.0", "104 MB",
@@ -59,12 +62,15 @@ static std::vector<Port> g_ports = {
     {"byeguide", "Nintendo Switch 2 Welcome Tour", "BYEGUIDE", "STS78721/BYEGUIDE", "0.1.0", "158 MB",
      "nintendoswitch2welcometour", "WT", "welcometour.exe", nullptr, "WelcomeTourLauncher.exe", "WelcomeTour",
      {IM_COL32(0, 200, 238, 255), IM_COL32(11, 14, 22, 255)}},
-    {"skywardtears", "The Legend of Zelda: Tears of the Kingdom (NS2)", "SkywardTears", "STS78721/SkywardTears", "0.2.0",
-     "104 MB", "tearsofthekingdomnintendoswitch2edition", "ST", "totk.exe", "SkywardLauncher.exe", "SkywardLauncher.exe",
+    {"skywardtears", "The Legend of Zelda: Tears of the Kingdom (NS2)", "SkywardTears", "STS78721/SkywardTears", "0.3.1",
+     "259 MB", "tearsofthekingdomnintendoswitch2edition", "ST", "totk.exe", "SkywardLauncher.exe", "SkywardLauncher.exe",
      "SkywardTears", {IM_COL32(56, 217, 255, 255), IM_COL32(11, 19, 36, 255)}},
-    {"wildwinds", "The Legend of Zelda: Breath of the Wild (NS2)", "WildWinds", "STS78721/WildWinds", "", "",
+    {"wildwinds", "The Legend of Zelda: Breath of the Wild (NS2)", "WildWinds", "STS78721/WildWinds", "0.2.1", "257 MB",
      "breathofthewild", "WW", "botw.exe", nullptr, "WildWindsLauncher.exe", "WildWinds",
-     {IM_COL32(76, 212, 255, 255), IM_COL32(10, 27, 42, 255)}},
+     {IM_COL32(44, 230, 255, 255), IM_COL32(11, 21, 27, 255)}},
+    {"smpj-dicebreaker", "Super Mario Party Jamboree", "SMPJ-DiceBreaker", "STS78721/SMPJ-DiceBreaker", "v0.1.1", "257 MB",
+     "supermariopartyjamboree", "SMPJ", "smpj.exe", nullptr, "SMPJLauncher.exe", "Super Mario Party Jamboree PC",
+     {IM_COL32(255, 184, 28, 255), IM_COL32(20, 13, 38, 255)}},
 };
 
 static int g_builtin_count = (int)g_ports.size();
@@ -115,18 +121,88 @@ static std::string lower(std::string s) {
 
 // Switch 2 SkywardTears shares totk.exe with Switch 1 TotK; distinguish them by NS2 markers or folder path.
 static bool is_skyward_totk_dir(const std::string &dir) {
-    if (exists(dir + "\\SkywardLauncher.exe") || exists(dir + "\\ns2_xlate.id") || exists(dir + "\\title.json"))
+    if (exists(dir + SANCTUM_SEP "SkywardLauncher.exe") || exists(dir + SANCTUM_SEP "SkywardLauncher") ||
+        exists(dir + SANCTUM_SEP "ns2_xlate.id") || exists(dir + SANCTUM_SEP "title.json"))
         return true;
     std::string l = lower(dir);
     return l.find("skywardtears") != std::string::npos || l.find("totkns2") != std::string::npos ||
            l.find("totk switch 2") != std::string::npos;
 }
 
+static std::string strip_exe_ext(const char *s) {
+    if (!s) return {};
+    std::string r = s;
+    if (r.size() > 4 && SDL_strcasecmp(r.c_str() + r.size() - 4, ".exe") == 0) r.resize(r.size() - 4);
+    return r;
+}
+
+#ifndef _WIN32
+static std::string find_port_appimage(const std::string &id, const std::string &name, const std::string &exe,
+                                      const std::string &dir) {
+    int n = 0;
+    char **f = SDL_GlobDirectory(dir.c_str(), "*", 0, &n);
+    std::string hit;
+    std::string kname = tag_key(name), kid = tag_key(id), kstem = tag_key(strip_exe_ext(exe.c_str()));
+    for (int i = 0; f && i < n; ++i) {
+        std::string fn = f[i];
+        std::string lo = lower(fn);
+        if (lo.size() <= 9 || lo.compare(lo.size() - 9, 9, ".appimage") != 0) continue;
+        std::string kf = tag_key(fn);
+        if ((!kname.empty() && kf.find(kname) != std::string::npos) ||
+            (!kid.empty() && kf.find(kid) != std::string::npos) ||
+            (kstem.size() >= 3 && kf.find(kstem) != std::string::npos)) {
+            hit = dir + "/" + fn;
+            break;
+        }
+    }
+    SDL_free(f);
+    return hit;
+}
+#endif
+
+std::string port_executable_path(const Port &p, const std::string &dir, bool want_launcher) {
+#ifdef _WIN32
+    const char *f = want_launcher ? p.launcher : p.exe;
+    if (!f || !*f) return {};
+    std::string full = dir + "\\" + f;
+    return exists(full) ? full : std::string();
+#else
+    if (p.custom) {
+        std::string full = dir + "/" + (p.exe ? p.exe : "");
+        return exists(full) ? full : std::string();
+    }
+    if (want_launcher && p.launcher && *p.launcher) {
+        std::string lstem = strip_exe_ext(p.launcher);
+        if (exists(dir + "/" + lstem)) return dir + "/" + lstem;
+        if (exists(dir + "/" + p.launcher)) return dir + "/" + p.launcher;
+        std::string ai = find_port_appimage(p.id ? p.id : "", p.name ? p.name : "", p.exe ? p.exe : "", dir);
+        if (!ai.empty()) return ai;
+        return {};
+    }
+    if (p.exe && *p.exe) {
+        std::string stem = strip_exe_ext(p.exe);
+        if (exists(dir + "/" + stem)) return dir + "/" + stem;
+        if (exists(dir + "/" + p.exe)) return dir + "/" + p.exe;
+    }
+    return find_port_appimage(p.id ? p.id : "", p.name ? p.name : "", p.exe ? p.exe : "", dir);
+#endif
+}
+
 bool port_files(const Port &p, const std::string &dir) {
     if (p.id && strcmp(p.id, "totk") == 0 && is_skyward_totk_dir(dir)) return false;
+#ifdef _WIN32
     return exists(dir + "\\" + p.exe) || (p.launcher && exists(dir + "\\" + p.launcher));
+#else
+    return !port_executable_path(p, dir, false).empty() || !port_executable_path(p, dir, true).empty();
+#endif
 }
-bool port_ready(const Port &p, const Install &in) { return exists(in.dir + "\\" + p.exe); }
+bool port_ready(const Port &p, const Install &in) {
+#ifdef _WIN32
+    return exists(in.dir + "\\" + p.exe);
+#else
+    return !port_executable_path(p, in.dir, false).empty();
+#endif
+}
 
 std::string mb(long long b) {
     char s[32];
@@ -171,10 +247,14 @@ static std::string read_version(const std::string &dir, const char *exe = nullpt
 
 static bool folder_matches_port(const Port &p, const std::string &dir) {
     if (p.id && strcmp(p.id, "totk") == 0 && is_skyward_totk_dir(dir)) return false;
+#ifdef _WIN32
     if (p.id && strcmp(p.id, "skywardtears") == 0 && exists(dir + "\\totk.exe") && is_skyward_totk_dir(dir))
         return true;
     bool game = exists(dir + "\\" + p.exe) && (!p.also || exists(dir + "\\" + p.also));
     return game || (p.launcher && exists(dir + "\\" + p.launcher));
+#else
+    return port_files(p, dir);
+#endif
 }
 
 std::string catalog_match_folder(const std::string &dir) {
@@ -291,10 +371,30 @@ static bool is_dev_path(const std::string &dir) {
     return false;
 }
 
-// "0.2.10" after "0.2.9", "Beta-6.3" after "Beta-6.2b", "0.2.3.b"/"0.2.3b" after "0.2.3": numbers as numbers, rest as text
+// "0.3.0" / "v0.4.0" after "Alpha-0.1.2d" / "Alpha-1g" / "Beta-6.3"; "0.2.10" after "0.2.9"; "0.2.3b" after "0.2.3"
 static bool version_newer(const std::string &a, const std::string &b) {
-    size_t i = (a.size() > 1 && (a[0] == 'v' || a[0] == 'V') && SDL_isdigit((unsigned char)a[1])) ? 1 : 0;
-    size_t j = (b.size() > 1 && (b[0] == 'v' || b[0] == 'V') && SDL_isdigit((unsigned char)b[1])) ? 1 : 0;
+    auto stage_of = [](const std::string &s, size_t &off) -> int {
+        std::string lo = lower(s);
+        auto starts = [&](const char *p) {
+            size_t n = SDL_strlen(p);
+            if (lo.size() > n && lo.compare(0, n, p) == 0 &&
+                (lo[n] == '-' || lo[n] == ' ' || lo[n] == '_' || SDL_isdigit((unsigned char)lo[n]))) {
+                off = n;
+                while (off < lo.size() && (lo[off] == '-' || lo[off] == ' ' || lo[off] == '_')) ++off;
+                if (off + 1 < lo.size() && lo[off] == 'v' && SDL_isdigit((unsigned char)lo[off + 1])) ++off;
+                return true;
+            }
+            return false;
+        };
+        if (starts("alpha")) return 0;
+        if (starts("beta")) return 1;
+        if (starts("rc")) return 2;
+        off = (s.size() > 1 && (s[0] == 'v' || s[0] == 'V') && SDL_isdigit((unsigned char)s[1])) ? 1 : 0;
+        return 3;
+    };
+    size_t i = 0, j = 0;
+    int sa = stage_of(a, i), sb = stage_of(b, j);
+    if (sa != sb) return sa > sb;
     auto sep_before_alpha = [](const std::string &s, size_t k) {
         return k + 1 < s.size() && (s[k] == '.' || s[k] == '-' || s[k] == '_') && SDL_isalpha((unsigned char)s[k + 1]);
     };
@@ -318,6 +418,7 @@ static bool version_newer(const std::string &a, const std::string &b) {
     }
     return a.size() - i > b.size() - j;   // "0.2.2c" / "0.2.2.b" after "0.2.2"
 }
+bool version_is_newer(const std::string &a, const std::string &b) { return version_newer(a, b); }
 
 // best first: a player's copy before a build folder, a playable copy (has the game exe) before a launcher-only folder,
 // the newest version (so a newer portable install beats an outdated Setup Wizard copy), registered tie-break,
@@ -406,7 +507,7 @@ static std::string parse_version_file(const std::string &full_path, SDL_Time *mt
 }
 
 static std::string read_sanctum_stamp(const std::string &dir, SDL_Time *mtime_out = nullptr) {
-    return parse_version_file(dir + "\\.sanctum-version", mtime_out);
+    return parse_version_file(dir + SANCTUM_SEP ".sanctum-version", mtime_out);
 }
 
 static std::string read_disk_version_file(const std::string &dir, const char *exe, SDL_Time *mtime_out = nullptr) {
@@ -414,19 +515,19 @@ static std::string read_disk_version_file(const std::string &dir, const char *ex
     std::string stem = exe_stem_of(exe);
     if (!stem.empty()) {
         files.push_back(stem + "_version.txt");
-        files.push_back("launcher\\" + stem + "_version.txt");
+        files.push_back("launcher" SANCTUM_SEP + stem + "_version.txt");
     }
     files.push_back("VERSION");
-    files.push_back("launcher\\version.txt");
+    files.push_back("launcher" SANCTUM_SEP "version.txt");
     files.push_back("version.txt");
     size_t sl = dir.find_last_of("\\/");
     if (sl != std::string::npos && lower(dir.substr(sl + 1)) == "dist" && !stem.empty())
-        files.push_back("..\\launcher\\" + stem + "_version.txt");
+        files.push_back(".." SANCTUM_SEP "launcher" SANCTUM_SEP + stem + "_version.txt");
     std::string best;
     SDL_Time best_mt = 0;
     for (const std::string &f : files) {
         SDL_Time mt = 0;
-        std::string s = parse_version_file(dir + "\\" + f, &mt);
+        std::string s = parse_version_file(dir + SANCTUM_SEP + f, &mt);
         if (s.empty()) continue;
         if (best.empty() || (tag_key(s) != tag_key(best) && version_newer(s, best)) ||
             (tag_key(s) == tag_key(best) && mt > best_mt)) {
@@ -454,7 +555,7 @@ static std::string read_version(const std::string &dir, const char *exe) {
 
 // ---- results: found on the worker, merged on the UI thread (uses a thread-safe snapshot of ports)
 struct ScanPort {
-    std::string id, exe, also, launcher, uninstall_key;
+    std::string id, name, exe, also, launcher, uninstall_key;
 };
 struct ScanResult {
     std::string id;
@@ -558,6 +659,68 @@ static void walk(const std::wstring &dir, int depth, const std::vector<ScanPort>
     if (depth <= 0) return;
     for (auto &s : subdirs) walk(dir + L"\\" + s, depth - 1, sp, out);
 }
+#else
+static bool skip_dir_posix(const char *n) {
+    if (!n || !*n || n[0] == '.') return true;
+    static const char *const skip[] = {"node_modules", "__pycache__", "site-packages", "llvm", "third_party", "cmake", ".git"};
+    for (const char *s : skip) if (SDL_strcasecmp(n, s) == 0) return true;
+    return false;
+}
+
+static void walk_posix(const std::string &dir, int depth, const std::vector<ScanPort> &sp, std::vector<ScanResult> &out) {
+    if (++g_folders > 100000) return;
+    DIR *dp = opendir(dir.c_str());
+    if (!dp) return;
+    std::vector<std::string> subdirs;
+    std::vector<std::string> files;
+    while (struct dirent *de = readdir(dp)) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        std::string full = dir + "/" + de->d_name;
+        struct stat st{};
+        if (lstat(full.c_str(), &st) != 0 || S_ISLNK(st.st_mode)) continue;
+        if (S_ISDIR(st.st_mode)) {
+            if (!skip_dir_posix(de->d_name)) subdirs.push_back(full);
+        } else if (S_ISREG(st.st_mode)) {
+            files.push_back(de->d_name);
+        }
+    }
+    closedir(dp);
+    for (size_t i = 0; i < sp.size(); ++i) {
+        const ScanPort &p = sp[i];
+        if (p.id == "totk" && is_skyward_totk_dir(dir)) continue;
+        std::string stem = strip_exe_ext(p.exe.c_str());
+        std::string lstem = strip_exe_ext(p.launcher.c_str());
+        std::string kname = tag_key(p.name), kid = tag_key(p.id), kstem = tag_key(stem);
+        bool matched = false, has_launcher = false;
+        for (const std::string &fn : files) {
+            std::string lo = lower(fn);
+            if (!stem.empty() && (lo == lower(stem) || lo == lower(p.exe))) matched = true;
+            if (!lstem.empty() && (lo == lower(lstem) || lo == lower(p.launcher))) { matched = true; has_launcher = true; }
+            if (lo.size() > 9 && lo.compare(lo.size() - 9, 9, ".appimage") == 0) {
+                std::string kf = tag_key(fn);
+                if ((!kname.empty() && kf.find(kname) != std::string::npos) ||
+                    (!kid.empty() && kf.find(kid) != std::string::npos) ||
+                    (kstem.size() >= 3 && kf.find(kstem) != std::string::npos)) {
+                    matched = true;
+                    has_launcher = true;
+                }
+            }
+        }
+        if (matched && p.id == "skywardtears" && !is_skyward_totk_dir(dir)) {
+            // Only claim a totk binary if NS2 markers or SkywardTears AppImage exist
+            bool has_ai = !find_port_appimage(p.id, p.name, p.exe, dir).empty();
+            if (!has_ai) matched = false;
+        }
+        if (!matched) continue;
+        Install in;
+        in.dir = dir;
+        in.version = read_version(dir, p.exe.c_str());
+        in.launcher = has_launcher;
+        add_found(out, i, std::move(in));
+    }
+    if (depth <= 0) return;
+    for (const auto &s : subdirs) walk_posix(s, depth - 1, sp, out);
+}
 #endif
 
 static int search(void *arg) {
@@ -604,6 +767,27 @@ static int search(void *arg) {
         root[2] = 0;
         walk(root, 6, *sp, out);
     }
+#else
+    {
+        std::vector<std::string> roots;
+        roots.push_back(library_dir());
+        if (const char *home = getenv("HOME"); home && *home) {
+            std::string h(home);
+            roots.push_back(h + "/Games");
+            roots.push_back(h + "/Applications");
+            roots.push_back(h + "/Downloads");
+        }
+        // Steam Deck & Linux removable SD cards (/run/media/<user>/<volume> or /run/media/<volume>)
+        if (DIR *dp = opendir("/run/media")) {
+            while (struct dirent *de = readdir(dp)) {
+                if (de->d_name[0] == '.') continue;
+                roots.push_back(std::string("/run/media/") + de->d_name);
+            }
+            closedir(dp);
+        }
+        for (const std::string &r : roots)
+            if (exists(r)) walk_posix(r, 4, *sp, out);
+    }
 #endif
     for (auto &sr : out)
         for (Install &in : sr.installs) in.dev = !in.registered && is_dev_path(in.dir);
@@ -626,7 +810,7 @@ void scan_start() {
     auto *sp = new std::vector<ScanPort>();
     for (int i = 0; i < g_builtin_count && i < (int)g_ports.size(); ++i) {
         const Port &p = g_ports[i];
-        sp->push_back({p.id ? p.id : "", p.exe ? p.exe : "", p.also ? p.also : "",
+        sp->push_back({p.id ? p.id : "", p.name ? p.name : "", p.exe ? p.exe : "", p.also ? p.also : "",
                        p.launcher ? p.launcher : "", p.uninstall_key ? p.uninstall_key : ""});
     }
     g_running = true;

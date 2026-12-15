@@ -118,12 +118,12 @@ static std::map<std::string, PortSettings> g_lists;
 const PortSettings *port_settings(const char *id) {
     auto it = g_lists.find(id);
     if (it != g_lists.end() && it->second.loaded) return &it->second;
-    std::string path = std::string(SDL_GetBasePath()) + "assets\\settings\\" + id + ".json";
+    std::string path = std::string(SDL_GetBasePath()) + "assets" SANCTUM_SEP "settings" SANCTUM_SEP + id + ".json";
     size_t n = 0;
     char *d = (char *)SDL_LoadFile(path.c_str(), &n);
     if (!d) {
         // Fallback to cached remote settings JSON fetched via dynamic catalog.json
-        std::string cached = local_dir() + "settings\\" + id + ".json";
+        std::string cached = local_dir() + "settings" SANCTUM_SEP + id + ".json";
         d = (char *)SDL_LoadFile(cached.c_str(), &n);
     }
     if (!d) return nullptr;
@@ -159,7 +159,7 @@ static std::string ini_path(int port) {
     const Port &p = ports()[port];
     const Install *in = p.best();
     const PortSettings *s = port_settings(p.id);
-    return in && s ? in->dir + "\\" + s->ini : std::string();
+    return in && s ? in->dir + SANCTUM_SEP + s->ini : std::string();
 }
 
 std::string port_settings_ini_path(int port) { return ini_path(port); }

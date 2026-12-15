@@ -174,7 +174,7 @@ def rows_of(fn: str, fns: dict, src: str, text: dict, seen: set) -> list[dict]:
         elif kind == "opt_choice":
             r.update(type="choice", names=[name_of(x, text) for x in array_items(body, src, a[2], m.start())], desc=name_of(a[4], text))
         elif kind == "opt_choice_list":
-            r.update(type="choice", values=[json.loads(x) for x in array_items(body, src, a[2], m.start()) if x.startswith('"')],
+            r.update(type="choice", values=["".join(json.loads(p) for p in re.findall(r'"(?:[^"\\]|\\.)*"', x)) for x in array_items(body, src, a[2], m.start()) if x.startswith('"')],
                      names=[name_of(x, text) for x in array_items(body, src, a[3], m.start())], desc=name_of(a[5], text))
         elif kind == "opt_slider":
             r.update(type="slider", lo=num(a[2]), hi=num(a[3]), desc=name_of(a[4], text),

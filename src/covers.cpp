@@ -1,4 +1,5 @@
 #include "covers.h"
+#include "app.h"
 
 #include <atomic>
 #include <map>
@@ -102,14 +103,14 @@ struct ImgFile {
 
 static void collect_images_walk(const std::string &root, const std::string &rel, int depth, int max_depth,
                                 std::vector<ImgFile> &out) {
-    std::string dir = rel.empty() ? root : root + "\\" + rel;
+    std::string dir = rel.empty() ? root : root + SANCTUM_SEP + rel;
     int count = 0;
-    char **entries = SDL_GlobDirectory((dir + "\\").c_str(), "*", SDL_GLOB_CASEINSENSITIVE, &count);
+    char **entries = SDL_GlobDirectory((dir + SANCTUM_SEP).c_str(), "*", SDL_GLOB_CASEINSENSITIVE, &count);
     for (int i = 0; entries && i < count; ++i) {
         const char *en = entries[i];
         if (!en || !en[0] || en[0] == '.' || en[0] == '$') continue;
-        std::string sub_rel = rel.empty() ? std::string(en) : rel + "\\" + en;
-        std::string full = root + "\\" + sub_rel;
+        std::string sub_rel = rel.empty() ? std::string(en) : rel + SANCTUM_SEP + en;
+        std::string full = root + SANCTUM_SEP + sub_rel;
         SDL_PathInfo info{};
         if (!SDL_GetPathInfo(full.c_str(), &info)) continue;
         if (info.type == SDL_PATHTYPE_DIRECTORY) {
@@ -169,7 +170,7 @@ static int worker(void *p) {
                                 (f.name.size() == best->name.size() && f.depth < best->depth)));
                 if (better) best = &f, best_score = s;
             }
-            if (best) chosen_path = job->dir + "\\" + best->rel;
+            if (best) chosen_path = job->dir + SANCTUM_SEP + best->rel;
         }
         if (chosen_path.empty() && !port.auto_cover.empty() && SDL_GetPathInfo(port.auto_cover.c_str(), nullptr))
             chosen_path = port.auto_cover;
@@ -202,7 +203,7 @@ static std::string signature(const std::string &dir) {
     std::string sig;
     for (const ImgFile &f : collect_images(dir, 3)) {
         SDL_PathInfo info{};
-        if (!SDL_GetPathInfo((dir + "\\" + f.rel).c_str(), &info)) continue;
+        if (!SDL_GetPathInfo((dir + SANCTUM_SEP + f.rel).c_str(), &info)) continue;
         sig += f.rel;
         sig += '|' + std::to_string(info.size) + '|' + std::to_string(info.modify_time) + '\n';
     }
@@ -225,7 +226,7 @@ void covers_reload() {
     int gen = ++g_generation;
     bool has_custom = false;
     for (auto &e : cfg().port_covers) if (!e.second.empty()) { has_custom = true; break; }
-    std::string auto_dir = local_dir() + "custom-covers\\";
+    std::string auto_dir = local_dir() + "custom-covers" SANCTUM_SEP;
     if (!has_custom) {
         for (const Port &port : ports()) {
             if (!port.custom) continue;

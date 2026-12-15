@@ -98,8 +98,11 @@ bool catalog_remove(int port, const std::string &dir);         // drop a deleted
 int catalog_add_custom(const std::string &exe_path, const std::string &custom_title = {}); // add custom PC game; returns port idx or -1
 bool catalog_remove_custom(int port);                          // remove custom game shortcut (never deletes disk files)
 std::string tag_key(const std::string &s);   // "Beta 6.3" == "Beta-6.3"
+bool version_is_newer(const std::string &a, const std::string &b);
 bool port_files(const Port &p, const std::string &dir);   // dir holds this port (its game or its launcher)
 // the game program exists (a port that builds its game on this PC has only its launcher until the first setup)
 bool port_ready(const Port &p, const Install &in);
+// full path to the launchable executable or AppImage in `dir` (platform-native; empty if not found)
+std::string port_executable_path(const Port &p, const std::string &dir, bool want_launcher = false);
 
 }  // namespace sanctum
