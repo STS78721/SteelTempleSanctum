@@ -30,26 +30,26 @@ jobs:
             build-essential cmake ninja-build pkg-config \
             binutils file curl python3 libcurl4-openssl-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
-            libxfixes-dev libxss-dev libwayland-dev libxkbcommon-dev \
+            libxfixes-dev libxss-dev libxtst-dev libwayland-dev wayland-protocols libxkbcommon-dev \
             libdrm-dev libgbm-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
             libdbus-1-dev libudev-dev libgl1-mesa-dev libgles2-mesa-dev \
             libegl1-mesa-dev libibus-1.0-dev libdecor-0-dev
 
-      - name: Cache SDL3 3.4.2 Linux build
+      - name: Cache SDL3 3.4.22 Linux build
         id: cache-sdl3
         uses: actions/cache@v4
         with:
           path: build/sdl3-install
-          key: sdl3-3.4.2-ubuntu2204-v1
+          key: sdl3-3.4.22-ubuntu2204-v1
 
-      - name: Build SDL3 3.4.2
+      - name: Build SDL3 3.4.22
         if: steps.cache-sdl3.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          curl -fSL -o /tmp/SDL3-3.4.2.tar.gz \
-            https://github.com/libsdl-org/SDL/releases/download/release-3.4.2/SDL3-3.4.2.tar.gz
-          tar -xzf /tmp/SDL3-3.4.2.tar.gz -C /tmp
-          cmake -S /tmp/SDL3-3.4.2 -B /tmp/sdl3-build -G Ninja \
+          curl -fSL -o /tmp/SDL3-3.4.22.tar.gz \
+            https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
+          tar -xzf /tmp/SDL3-3.4.22.tar.gz -C /tmp
+          cmake -S /tmp/SDL3-3.4.22 -B /tmp/sdl3-build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/build/sdl3-install" \
             -DSDL_SHARED=ON \
